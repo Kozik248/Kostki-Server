@@ -19,7 +19,11 @@ Instalator nie zmienia konfiguracji Cloudflare, Nginxa ani routera. Nie potrzebu
 
 Podstaw własne wartości. Jeśli używasz Docker lub NAT, sprawdź źródło połączenia po translacji. Nie ufaj wspólnemu adresowi bramy, przez który może łączyć się dowolne urządzenie. Wybierz stały adres kontenera albo zarezerwuj adres DHCP. Potrzebujesz dostępu do repozytoriów Debiana oraz szablonów Proxmoxa.
 
-## 2. Przenieś i uruchom instalator
+## 2. Uruchom instalator
+
+**Zalecane** — skorzystaj z [jednej komendy dla podpisanego wydania](../README.md#instalacja-na-proxmox-ve). Po sprawdzeniu podpisu przejdź do pytań kreatora poniżej. Opcja `--check` skryptu głównego pobiera i sprawdza wydanie bez instalacji.
+
+### Alternatywa dla własnego wydania lokalnego
 
 Zbuduj instalator z katalogu głównego repozytorium poleceniem `python -B proxmox/build.py` (Python 3.11+). Pliki znajdziesz w `dist/`. Katalog i panel działają bez eksportu gry.
 
@@ -37,6 +41,8 @@ sha256sum -c kostki-install.sha256 && bash ./kostki-install.run --check && bash 
 ```
 
 Porównaj sumę z zaufaną lokalną kopią. Opcja `--check` sprawdza zawartość bez tworzenia kontenera. Lokalna paczka startowa zawiera narzędzia serwera bez gry. Suma pomaga wykryć uszkodzenia podczas kopiowania. Nie poświadcza tożsamości wydawcy.
+
+### Pytania kreatora
 
 1. Wpisz domenę małymi literami bez `https://` oraz prywatny IPv4 Nginxa.
 2. Wybierz wolny numer CT, magazyn kontenera i magazyn szablonów. Ustaw most, np. `vmbr0`.
@@ -101,7 +107,7 @@ Pierwsze polecenie zmienia hasło i unieważnia sesje. Dane gry są w `/var/lib/
 
 ## 6. Podpisane wydania z GitHub Releases
 
-Pierwsza instalacja lokalna nie zawiera klucza wydawcy. Aktualizacje pozostają wyłączone, dopóki sam nie dodasz zaufanego klucza. Mechanizm pobiera trzy **publicznie dostępne** pliki z najnowszego stabilnego wydania `Kozik248/Kostki-Server`. Nie publikuje niczego samodzielnie. Archiwum aktualizacji obejmuje wyłącznie kod serwera.
+Podpisany instalator z GitHub Releases zawiera klucz publiczny. Wystarczy włączyć aktualizacje w panelu. Poniższe kroki 1–2 dotyczą własnego klucza i lokalnej instalacji bez podpisu. Mechanizm pobiera trzy **publicznie dostępne** pliki z najnowszego stabilnego wydania `Kozik248/Kostki-Server`. Nie publikuje niczego samodzielnie. Archiwum aktualizacji obejmuje wyłącznie kod serwera.
 
 1. Na komputerze wydawcy w PowerShell utwórz oddzielny klucz, zabezpiecz go hasłem i zachowaj kopię poza projektem. Użyj nowej nazwy pliku, jeśli taki klucz już istnieje.
 
@@ -119,13 +125,13 @@ pct push 123 /root/kostki-release.pub /root/kostki-release.pub
 pct exec 123 -- kostki-admin trust /root/kostki-release.pub
 ```
 
-3. Do następnego wydania zwiększ numer w `proxmox/VERSION`, np. do `1.0.1`. Użyj Python 3.11+ i OpenSSH z obsługą podpisów.
+3. Do następnego wydania zwiększ numer w `proxmox/VERSION` i w głównym `install.sh`, np. do `1.0.1`. Sprawdź, czy klucz w skrypcie odpowiada kluczowi wydawcy. Zaktualizuj adres i sumę SHA-256 skryptu w README. Użyj Python 3.11+ i OpenSSH z obsługą podpisów.
 
 ```powershell
 python -B proxmox/build.py --sign-key "$HOME\.ssh\kostki-release"
 ```
 
-4. W GitHub Releases opublikuj razem `kostki.json`, `kostki.json.sig` i `kostki-server.tar.gz` z `dist`. Ustaw wydanie jako najnowsze stabilne. Plik instalatora służy do nowych instalacji. Zbudowany z opcją podpisu zawiera już publiczny klucz aktualizacji. Nie przekazuj nikomu klucza prywatnego.
+4. Sprawdź, czy w `dist` powstał `install.sh`. Brak pliku oznacza niezgodność klucza lub wersji. W GitHub Releases opublikuj razem `install.sh`, `kostki-install.run`, `kostki-install.run.sig`, `kostki-install.sha256`, `publisher.pub`, `kostki.json`, `kostki.json.sig` oraz `kostki-server.tar.gz` z `dist` pod tagiem `v<wersja>`. Ustaw wydanie jako najnowsze stabilne. Plik instalatora służy do nowych instalacji. Zbudowany z opcją podpisu zawiera już publiczny klucz aktualizacji. Nie przekazuj nikomu klucza prywatnego.
 5. W panelu wybierz Aktualizacje → Sprawdź i zainstaluj albo włącz codzienne sprawdzanie. Timer działa między 04:00 a 04:15 czasu kontenera i może nadrobić pominięty termin. Nowsza wersja czeka na zatrzymanie świata i kolejną próbę. Aktualizator sprawdza podpis manifestu, wersję, sumę SHA-256 i zestaw plików. Wymaga 128 MiB wolnego miejsca. Przełącza wersję i próbuje przywrócić poprzednią po nieudanym teście usług. Po zmianie wersji zaloguj się ponownie.
 
 Aktualizacja obejmuje panel, katalog, program uruchamiający świat. Eksport gry pozostaje w oddzielnym katalogu. Nie zmienia uprawnień, narzędzi administratora, jednostek systemd, Nginxa, tunelu ani systemu operacyjnego. [Podpisy OpenSSH](https://man.openbsd.org/ssh-keygen.1) · [Adresy wydań GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)

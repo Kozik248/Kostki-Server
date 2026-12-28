@@ -98,6 +98,13 @@ class ReleaseTests(unittest.TestCase):
             archive = out / updater.ARCHIVE
             updater.unpack(archive, root / "app", info)
             self.assertFalse(any(f.suffix in (".pck", ".x86_64", ".gd", ".tscn") for f in (root / "app").rglob("*")))
+            installer = out / "kostki-install.run"
+            verify = ["ssh-keygen", "-Y", "verify", "-I", "kostki", "-n",
+                      "kostki-install-v" + info["version"], "-f", str(trust),
+                      "-s", str(installer) + ".sig"]
+            subprocess.run(verify, input=installer.read_bytes(), check=True)
+            self.assertNotEqual(subprocess.run(verify, input=installer.read_bytes() + b"!").returncode, 0)
+            self.assertFalse((out / "install.sh").exists(), "Do not ship the official bootstrap with a test key")
             archive.write_bytes(b"wrong")
             with self.assertRaises(ValueError):
                 updater.unpack(archive, root / "bad", info)

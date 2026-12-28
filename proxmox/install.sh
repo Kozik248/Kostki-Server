@@ -8,7 +8,7 @@ source_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 cd "$source_dir"
 ask() {
     local value
-    read -r -p "$1 [$2] > " value </dev/tty
+    read -r -p "$1 [$2] > " value </dev/tty || die "Brak odpowiedzi z terminala"
     printf '%s' "$value" | grep -q '[[:cntrl:]]' && die "Nieprawidłowa wartość"
     if [[ -z $value ]]; then value=$2; fi
     printf '%s' "$value"
@@ -142,7 +142,14 @@ guest() {
     if [[ -f publisher.pub ]]; then /usr/local/sbin/kostki-admin trust publisher.pub; fi
     systemctl daemon-reload
     systemctl enable --now kostki-master.service kostki-panel.service kostki-boot.service kostki-update.timer
-    sleep 3
+    for attempt in {1..30}; do
+        if curl -fs --max-time 2 --noproxy '*' "http://$ip:8787/v1/games" >/dev/null &&
+           curl -fs --max-time 2 --noproxy '*' "http://127.0.0.1:8788/v1/games" >/dev/null &&
+           [[ $(curl -s --max-time 2 --noproxy '*' -o /dev/null -w '%{http_code}' "http://$ip:8080/") == 403 ]]; then
+            break
+        fi
+        sleep 1
+    done
     curl -fsS --noproxy '*' "http://$ip:8787/v1/games"
     curl -fsS --noproxy '*' 'http://127.0.0.1:8788/v1/games'
     systemctl is-active --quiet kostki-panel.service

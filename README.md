@@ -4,22 +4,19 @@ Katalog gier LAN i HTTPS, panel administracyjny oraz instalator dla Proxmox VE. 
 
 **Repozytorium zawiera wyłącznie kod serwera.** Katalog i panel działają samodzielnie. Prowadzenie rozgrywki na tym samym serwerze wymaga własnego eksportu gry dla Linux x86_64. Instalator i aktualizacje nie pakują plików gry.
 
-## Szybki start na Proxmox VE
+## Instalacja na Proxmox VE
 
-W katalogu repozytorium uruchom polecenie z Pythonem 3.11 lub nowszym.
-
-```bash
-python3 -B proxmox/build.py
-```
-
-Przenieś `dist/kostki-install.run` i `dist/kostki-install.sha256` na host Proxmox. Sprawdź [instrukcję instalacji](proxmox/README.md) i [konfigurację Nginxa](proxmox/nginx.example.conf). W katalogu z przesłanymi plikami jako root uruchom
+Wklej tę jedną komendę do konsoli **hosta Proxmox VE** jako root. Potrzebujesz narzędzi curl i ssh-keygen, dostępu do GitHuba oraz repozytoriów Debiana. Przygotuj nazwę domeny bez `https://` i prywatny adres IPv4 Nginxa widziany przez kontener.
 
 ```bash
-sha256sum -c kostki-install.sha256 && bash kostki-install.run --check
-bash kostki-install.run
+(set -e; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -qfsSL --proto '=https' --proto-redir '=https' https://github.com/Kozik248/Kostki-Server/releases/download/v1.0.0/install.sh -o "$f"; echo "0ed5879bd694257e606d005b44bd214c8a15e85ca26aac63507e2f468482e818  $f" | sha256sum -c -; bash "$f")
 ```
 
-Kreator tworzy nieuprzywilejowany kontener Debian 13. Ustawienia domyślne to 4 vCPU, 8 GiB pamięci i 20 GiB dysku. Możesz je zmienić podczas instalacji.
+Polecenie sprawdza sumę SHA-256 skryptu dla wersji 1.0.0. Skrypt weryfikuje podpis Ed25519 instalatora i integralność paczki. Po zatwierdzeniu ustawień kreator tworzy nieuprzywilejowany kontener Debian 13 amd64. Domyślne zasoby to 4 vCPU, 8 GiB RAM i 20 GiB dysku. Zapisz hasło wyświetlone na końcu.
+
+Odcisk klucza wydawcy to `SHA256:JbNV3NnS+1ooMg2Nytlbrmq96td69TCorGLf8hmGUzg`. Klucz publiczny do sprawdzania aktualizacji trafia do kontenera automatycznie. Codzienne aktualizacje włączysz w panelu.
+
+[Pełna instrukcja i instalacja lokalna](proxmox/README.md) · [Konfiguracja Nginxa](proxmox/nginx.example.conf)
 
 | Usługa | Adres lub port | Dostęp |
 | --- | --- | --- |

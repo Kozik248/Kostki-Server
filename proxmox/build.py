@@ -55,6 +55,8 @@ def build(out, key):
     manifest = out / "kostki.json"
     manifest.write_bytes(json.dumps(dict(format=1, version=number, sha256=digest(archive))).encode("ascii"))
     (out / "kostki.json.sig").unlink(missing_ok=True)
+    for stale in ("kostki-install.run.sig", "publisher.pub", "install.sh"):
+        (out / stale).unlink(missing_ok=True)
     scripts = {name: normalized(HERE / name) for name in ("action.sh", "install.sh", "admin.py", "updater.py")}
     scripts.update({"units/" + p.name: normalized(p) for p in (HERE / "units").glob("kostki-*")})
     with tempfile.TemporaryDirectory(dir=out) as folder:
@@ -80,6 +82,23 @@ def build(out, key):
         with installer.open("wb") as file, payload.open("rb") as src:
             file.write(stub.encode("ascii"))
             shutil.copyfileobj(src, file, 1024**2)
+    if key:
+        namespace = "kostki-install-v" + number
+        subprocess.run(["ssh-keygen", "-Y", "sign", "-f", str(key), "-n", namespace,
+                        str(installer)], check=True)
+        with tempfile.TemporaryDirectory(dir=out) as folder:
+            signers = Path(folder) / "signers"
+            signers.write_bytes(b"kostki " + scripts["publisher.pub"])
+            with installer.open("rb") as src:
+                subprocess.run(["ssh-keygen", "-Y", "verify", "-I", "kostki", "-n", namespace,
+                                "-f", str(signers), "-s", str(installer) + ".sig"], stdin=src, check=True)
+        (out / "publisher.pub").write_bytes(scripts["publisher.pub"])
+        bootstrap = normalized(HERE.parent / "install.sh")
+        if (b"version=" + number.encode("ascii") + b"\n" in bootstrap and
+                b"kostki " + scripts["publisher.pub"].strip() + b"'" in bootstrap):
+            (out / "install.sh").write_bytes(bootstrap)
+        else:
+            print("Pominięto install.sh. Sprawdź zgodność wersji i klucza w skrypcie.")
     checksum = digest(installer)
     (out / "kostki-install.sha256").write_bytes((checksum + "  " + installer.name + "\n").encode("ascii"))
     (out / "nginx.example.conf").write_bytes(normalized(HERE / "nginx.example.conf"))
