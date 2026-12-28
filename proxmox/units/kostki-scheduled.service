@@ -1,0 +1,8 @@
+[Unit]
+Description=Check for Kostki updates when enabled
+ConditionPathExists=/var/lib/kostki-panel/auto
+ConditionPathExists=/etc/kostki/signers
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block start kostki-update.service

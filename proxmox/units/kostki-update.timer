@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Kostki update window
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=15min
+Persistent=true
+Unit=kostki-scheduled.service
+
+[Install]
+WantedBy=timers.target

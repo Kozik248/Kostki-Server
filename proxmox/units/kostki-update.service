@@ -1,0 +1,10 @@
+[Unit]
+Description=Kostki signed application update
+Wants=network-online.target
+After=network-online.target kostki-boot.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/kostki-updater
+TimeoutStartSec=30min
+UMask=0077

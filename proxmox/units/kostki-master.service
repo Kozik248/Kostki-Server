@@ -1,0 +1,15 @@
+[Unit]
+Description=Kostki master
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=kostki-master
+WorkingDirectory=/opt/kostki/current
+ExecStart=/usr/bin/python3 -B /opt/kostki/current/catalog.py
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target

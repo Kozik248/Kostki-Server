@@ -1,0 +1,131 @@
+# Kostki na Proxmox VE
+
+Kreator tworzy jeden nieuprzywilejowany kontener Debian 13 amd64. W środku działają katalog gier i panel oraz opcjonalnie jeden dedykowany świat. Pozostałe serwery mogą zgłaszać się do katalogu z innych komputerów. Ich ustawienia i zapisy są u ich gospodarzy.
+
+**Istniejąca trasa**
+Internet → Cloudflare Tunnel → Twój Nginx → prywatny adres kontenera na TCP 8080
+
+Instalator nie zmienia konfiguracji Cloudflare, Nginxa ani routera. Nie potrzebuje tokenu tunelu. Udostępnij osobną nazwę hosta obsługiwaną już przez tunel, bez prefiksu ścieżki. Nginx musi mieć dostęp do kontenera przez zaufaną sieć. Ostatni odcinek używa HTTP.
+
+## 1. Przygotuj adresy
+
+| Co | Przykład | Gdzie użyć |
+|---|---|---|
+| Domena HTTPS | `gry.example.org` | Instalator, Nginx, klient gry |
+| Źródło połączeń z cloudflared widziane przez Nginx | `192.168.1.10` | Dyrektywa `allow` w Nginxie |
+| Adres Nginxa widziany przez kontener | `192.168.1.20` | Drugie pytanie instalatora |
+| Nowy kontener | `192.168.1.50/24` | Kreator i adres docelowy w Nginxie |
+| Brama | `192.168.1.1` | Przy ręcznym ustawieniu IPv4 |
+
+Podstaw własne wartości. Jeśli używasz Docker lub NAT, sprawdź źródło połączenia po translacji. Nie ufaj wspólnemu adresowi bramy, przez który może łączyć się dowolne urządzenie. Wybierz stały adres kontenera albo zarezerwuj adres DHCP. Potrzebujesz dostępu do repozytoriów Debiana oraz szablonów Proxmoxa.
+
+## 2. Przenieś i uruchom instalator
+
+Zbuduj instalator z katalogu głównego repozytorium poleceniem `python -B proxmox/build.py` (Python 3.11+). Pliki znajdziesz w `dist/`. Katalog i panel działają bez eksportu gry.
+
+W PowerShell w katalogu projektu podmień `IP_PROXMOXA` i wykonaj
+
+```powershell
+scp .\dist\kostki-install.run .\dist\kostki-install.sha256 root@IP_PROXMOXA:/root/
+```
+
+W konsoli **hosta Proxmox VE** jako root wykonaj
+
+```bash
+cd /root
+sha256sum -c kostki-install.sha256 && bash ./kostki-install.run --check && bash ./kostki-install.run
+```
+
+Porównaj sumę z zaufaną lokalną kopią. Opcja `--check` sprawdza zawartość bez tworzenia kontenera. Lokalna paczka startowa zawiera narzędzia serwera bez gry. Suma pomaga wykryć uszkodzenia podczas kopiowania. Nie poświadcza tożsamości wydawcy.
+
+1. Wpisz domenę małymi literami bez `https://` oraz prywatny IPv4 Nginxa.
+2. Wybierz wolny numer CT, magazyn kontenera i magazyn szablonów. Ustaw most, np. `vmbr0`.
+3. Standard to **4 vCPU, 8192 MiB RAM, 20 GiB dysku** oraz 512 MiB swap. To zasoby kontenera z grą. Opcja 2 pozwala zmienić zasoby, np. ustawić 10 GiB. Przy mniejszym dysku pilnuj wolnego miejsca na wydania i zapisy.
+4. Wybierz DHCP z rezerwacją lub wpisz wolny adres z maską i bramę. Sprawdź podsumowanie i zatwierdź przez `t`.
+5. **Zapisz wygenerowane hasło administratora** i adres CT z końca instalacji. Katalog i panel uruchamiają się od razu. Świat początkowo jest zatrzymany.
+
+Jeżeli masz już osobny, czysty Debian 13 amd64 z systemd, możesz uruchomić tam ten sam plik. Po potwierdzeniu zainstaluje usługi bez tworzenia kolejnego CT. Nie uruchamiaj samodzielnie źródłowego `install.sh` bez paczki.
+
+## 3. Skieruj istniejącego Nginxa na kontener
+
+Skorzystaj z [nginx.example.conf](nginx.example.conf). Zachowaj kopię aktualnej konfiguracji. Przykład zakłada, że tunel dochodzi do Nginxa po HTTP na porcie 80. Zachowaj własny port i sposób odbioru ruchu. Podmień domenę, źródło tunelu i wszystkie trzy adresy `proxy_pass`. Strefy limitów wstaw w kontekście `http`. Jeśli masz już blok `server` tej domeny, połącz reguły w jednym bloku. Sprawdź konfigurację przed przeładowaniem.
+
+```bash
+nginx -t && systemctl reload nginx
+```
+
+Nginx musi dostawać prawidłowy Host, `X-Forwarded-Proto: https` i `CF-Connecting-IP` z zaufanego tunelu. Ogranicz tę trasę do źródła cloudflared. Gdy używasz modułu realip, filtruj źródło przed podmianą adresu, np. zaporą na dedykowanym porcie. Jeśli procesy działają na tym samym serwerze, sprawdź czy źródłem jest `127.0.0.1`. Zablokuj bezpośredni dostęp z internetu. Nginx ma **nadpisać** nagłówek `X-Kostki-IP` wartością `$http_cf_connecting_ip`. Aplikacja sprawdza adres Nginxa i nazwę domeny. [Nagłówki Cloudflare](https://developers.cloudflare.com/fundamentals/reference/http-headers/) · [proxy_set_header w Nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)
+
+- TCP 8080 dopuść wyłącznie z Nginxa. Bezpośrednie otwarcie adresu CT w przeglądarce powinno zwrócić 403.
+- TCP 8787 jest dla zaufanej sieci LAN. TCP 8788 słucha tylko na pętli lokalnej CT. Żadnego z tych portów nie przekierowuj w routerze.
+- Wyłącz cache dla domeny. Ścieżki gry `/v1/games` i `/v1/games/withdraw` mają działać bez strony logowania Cloudflare Access i bez wyzwań przeglądarkowych. Resztę domeny można dodatkowo chronić przez Access. Panel wymaga własnego hasła. Sesja wygasa po 30 minutach.
+- Wpisz w przeglądarce `https://gry.example.org/`. Powinien pojawić się ekran logowania. Sprawdź `https://gry.example.org/v1/games`. Oczekiwany wynik na początku to `{"games":[]}`. Zapytanie o `/status` bez logowania powinno zwrócić 401.
+
+## 4. Uruchom i sprawdź grę
+
+Ten krok jest opcjonalny. Do uruchomienia świata potrzebujesz własnego, zgodnego eksportu gry Linux x86_64. Poza repozytorium prześlij oba pliki na hosta do `/root/`. Podstaw numer CT zamiast 123 i wykonaj na hoście
+
+```bash
+pct push 123 /root/Kostki.x86_64 /opt/kostki/game/Kostki.x86_64 --perms 0755
+pct push 123 /root/Kostki.pck /opt/kostki/game/Kostki.pck --perms 0644
+```
+
+**Najpierw LAN.** Otwórz Ustawienia świata, wpisz nazwę i pozostaw publikację HTTPS wyłączoną. Kliknij Zapisz ustawienia, potem w Usługach i grach uruchom Serwer świata. W kliencie z tymi zmianami wybierz Gra sieciowa → Gry publiczne i wpisz `192.168.1.50:8787`. Kliknij Odśwież. Dołącz do świata i sprawdź liczbę graczy po około 15 sekundach.
+
+**Publiczna lista.** Włącz Publikuj przez HTTPS, zapisz i zrestartuj świat. W grze wpisz `https://gry.example.org` jako adres katalogu. Zewnętrzni gospodarze mogą ustawić tę samą domenę w grze, wrócić do hostowania i zaznaczyć pokazywanie gry w katalogu. Adres wykrywany jest z połączenia HTTPS gospodarza, port pochodzi z ustawień gry. Wpis jest odnawiany co 15 sekund i wygasa po 45 sekundach. Katalog udostępnia publicznie nazwę gry, IPv4, port i liczbę graczy. Publiczny wpis nie potwierdza dostępności portu ani tożsamości gospodarza.
+
+**Rozgrywka korzysta z osobnego połączenia ENet po UDP.** Zwykła trasa HTTPS Cloudflare Tunnel obsługuje panel i katalog. Przy grze spoza LAN potrzebujesz osiągalnego publicznego IPv4 i przekierowania wybranego portu UDP, domyślnie 42069, na ten sam port CT. Testuj z innej sieci. Przy CGNAT, VPN, wyjściu po IPv6 albo innym adresie wyjściowym niż przychodzący samo zgłoszenie gry może nie wystarczyć. Zgłoszenie przez IPv6 jest odrzucane. Nie używaj trybu Pseudo IPv4 z nadpisywaniem nagłówków. [Protokoły publikowanych aplikacji Cloudflare](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/protocols/)
+
+Obecna gra nie uwierzytelnia graczy. Do pierwszych prób użyj zaufanej grupy i ogranicz dostęp UDP zaporą. Panel nie zabezpiecza protokołu rozgrywki. Domyślny autozapis co pięć minut działa, gdy są gracze. Stop i restart rozłączają graczy i mogą utracić zmiany od ostatniego zapisu. Świat przy starcie ładuje `auto_slot_1.save`, jeśli istnieje. Regularnie wykonuj kopie CT, szczególnie przed aktualizacjami.
+
+## 5. Obsługa i diagnostyka
+
+Na hoście wybierz `pct enter 123`, podstawiając numer CT. W kontenerze możesz użyć
+
+```bash
+kostki-admin password
+systemctl status kostki-panel kostki-master kostki-world
+journalctl -u kostki-panel -u kostki-master -u kostki-world -n 100 --no-pager
+systemctl list-timers kostki-update.timer
+```
+
+Pierwsze polecenie zmienia hasło i unieważnia sesje. Dane gry są w `/var/lib/kostki-world/data/godot/app_userdata/Kostki`, ustawienia świata w `/var/lib/kostki-panel/world.json`, a adresy w `/etc/kostki/{ip,proxy,domain}`. Po ręcznej zmianie adresów sprawdź konfigurację Nginxa i uruchom ponownie kontener. Kreator zachowuje CT po błędzie, aby można było odczytać dzienniki. Nie nadpisuje istniejących usług.
+
+| Objaw | Co sprawdzić |
+|---|---|
+| 403 przez HTTPS | Źródło tunelu i Nginxa, Host, zgodność domeny, obecność nagłówków |
+| 502 / 504 | Trasa Nginx → CT, port 8080, zapora i stan kostki-panel |
+| 422 przy publikacji | Prawdziwy publiczny IPv4 w CF-Connecting-IP, nadpisanie X-Kostki-IP, port od 1024 |
+| 409 po restarcie | Poprzedni wpis wygasa po 45 sekundach |
+| Lista działa, dołączenie zawodzi | UDP, NAT, zapora, zgodność wersji, test z innej sieci |
+
+## 6. Podpisane wydania z GitHub Releases
+
+Pierwsza instalacja lokalna nie zawiera klucza wydawcy. Aktualizacje pozostają wyłączone, dopóki sam nie dodasz zaufanego klucza. Mechanizm pobiera trzy **publicznie dostępne** pliki z najnowszego stabilnego wydania `Kozik248/Kostki-Server`. Nie publikuje niczego samodzielnie. Archiwum aktualizacji obejmuje wyłącznie kod serwera.
+
+1. Na komputerze wydawcy w PowerShell utwórz oddzielny klucz, zabezpiecz go hasłem i zachowaj kopię poza projektem. Użyj nowej nazwy pliku, jeśli taki klucz już istnieje.
+
+```powershell
+ssh-keygen -t ed25519 -f "$HOME\.ssh\kostki-release"
+ssh-keygen -lf "$HOME\.ssh\kostki-release.pub"
+scp "$HOME\.ssh\kostki-release.pub" root@IP_PROXMOXA:/root/
+```
+
+2. Na hoście Proxmox podmień 123 na numer CT. Porównaj odcisk klucza z wynikiem z komputera wydawcy. Do CT przenieś wyłącznie plik publiczny.
+
+```bash
+ssh-keygen -lf /root/kostki-release.pub
+pct push 123 /root/kostki-release.pub /root/kostki-release.pub
+pct exec 123 -- kostki-admin trust /root/kostki-release.pub
+```
+
+3. Do następnego wydania zwiększ numer w `proxmox/VERSION`, np. do `1.0.1`. Użyj Python 3.11+ i OpenSSH z obsługą podpisów.
+
+```powershell
+python -B proxmox/build.py --sign-key "$HOME\.ssh\kostki-release"
+```
+
+4. W GitHub Releases opublikuj razem `kostki.json`, `kostki.json.sig` i `kostki-server.tar.gz` z `dist`. Ustaw wydanie jako najnowsze stabilne. Plik instalatora służy do nowych instalacji. Zbudowany z opcją podpisu zawiera już publiczny klucz aktualizacji. Nie przekazuj nikomu klucza prywatnego.
+5. W panelu wybierz Aktualizacje → Sprawdź i zainstaluj albo włącz codzienne sprawdzanie. Timer działa między 04:00 a 04:15 czasu kontenera i może nadrobić pominięty termin. Nowsza wersja czeka na zatrzymanie świata i kolejną próbę. Aktualizator sprawdza podpis manifestu, wersję, sumę SHA-256 i zestaw plików. Wymaga 128 MiB wolnego miejsca. Przełącza wersję i próbuje przywrócić poprzednią po nieudanym teście usług. Po zmianie wersji zaloguj się ponownie.
+
+Aktualizacja obejmuje panel, katalog, program uruchamiający świat. Eksport gry pozostaje w oddzielnym katalogu. Nie zmienia uprawnień, narzędzi administratora, jednostek systemd, Nginxa, tunelu ani systemu operacyjnego. [Podpisy OpenSSH](https://man.openbsd.org/ssh-keygen.1) · [Adresy wydań GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)

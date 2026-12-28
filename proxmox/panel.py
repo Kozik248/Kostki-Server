@@ -1,0 +1,230 @@
+"""Kostki panel and public API gateway for the pre-existing Nginx proxy."""
+import hmac
+import http.client
+import ipaddress
+import json
+import secrets
+import shutil
+import subprocess
+import threading
+import time
+from collections import deque
+from datetime import timedelta
+from pathlib import Path
+from urllib.request import build_opener, ProxyHandler
+
+from flask import Flask, Response, abort, jsonify, render_template, request, session
+from werkzeug.security import check_password_hash
+
+BASE = Path(__file__).resolve().parent
+GAME = Path("/opt/kostki/game")
+DATA = Path("/var/lib/kostki-panel")
+ETC = Path("/etc/kostki")
+UNITS = ("master", "world", "update")
+ACTIONS = ("start", "stop", "restart")
+LOCK = threading.Lock()
+FAILURES = deque(maxlen=12)
+HTTP = build_opener(ProxyHandler({}))
+
+
+def run(*args):
+    return subprocess.run(args, text=True, capture_output=True, timeout=12, check=False)
+
+
+def unit_state(unit):
+    result = run("systemctl", "show", "kostki-" + unit + ".service",
+                 "-p", "ActiveState", "-p", "MemoryCurrent", "-p", "Result",
+                 "-p", "ActiveEnterTimestamp", "-p", "NRestarts")
+    return dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+
+
+def control(unit, action):
+    allowed = units_allowed(unit)
+    if action not in allowed:
+        abort(400)
+    result = run("sudo", "-n", "/usr/local/sbin/kostki-action", unit, action)
+    if result.returncode:
+        raise RuntimeError("Nie udało się wykonać polecenia. Sprawdź dziennik usługi.")
+    return result.stdout[-24000:]
+
+
+def units_allowed(unit):
+    if unit == "update":
+        return ("start", "logs")
+    if unit in ("master", "world"):
+        return (*ACTIONS, "logs")
+    return ()
+
+
+def read_config():
+    return json.loads((DATA / "world.json").read_text(encoding="utf-8"))
+
+
+def write_config(data):
+    path = DATA / "world.new"
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    path.chmod(0o644)
+    path.replace(DATA / "world.json")
+
+
+def game_ready():
+    return all((GAME / name).is_file() for name in ("Kostki.x86_64", "Kostki.pck"))
+
+
+def snapshot():
+    ip = (ETC / "ip").read_text().strip()
+    domain = (ETC / "domain").read_text().strip()
+    services = {key: unit_state(key) for key in UNITS}
+    games = []
+    unavailable = []
+    sources = {"LAN": f"http://{ip}:8787/v1/games", "HTTPS": "http://127.0.0.1:8788/v1/games"}
+    for kind, url in sources.items():
+        try:
+            with HTTP.open(url, timeout=1.5) as res:
+                games.extend(dict(row, kind=kind) for row in json.loads(res.read(65536))["games"])
+        except (ValueError, KeyError, OSError, TypeError):
+            unavailable.append(kind)
+    disk = shutil.disk_usage(DATA)
+    return dict(ip=ip, domain=domain, services=services, games=games, unavailable=unavailable,
+                proxy=(ETC / "proxy").read_text().strip(), config=read_config(),
+                disk=[disk.used, disk.total], version=(BASE / "VERSION").read_text().strip(),
+                auto=(DATA / "auto").exists(), signed=(ETC / "signers").is_file(),
+                world_ready=game_ready(),
+                update=(Path("/var/lib/kostki-updates/status").read_text(encoding="utf-8")[:512]
+                        if Path("/var/lib/kostki-updates/status").exists() else "Brak prób aktualizacji"))
+
+
+def create_app():
+    app = Flask(__name__)
+    proxy = (ETC / "proxy").read_text().strip()
+    domain = (ETC / "domain").read_text().strip()
+    app.config.update(SECRET_KEY=secrets.token_bytes(32), SESSION_COOKIE_SECURE=True,
+                      SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
+                      SESSION_COOKIE_NAME="__Host-kostki", PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
+                      MAX_CONTENT_LENGTH=8192)
+
+    @app.after_request
+    def headers(response):
+        response.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"})
+        return response
+
+    @app.before_request
+    def authorize():
+        if request.remote_addr != proxy or request.host.lower() != domain:
+            abort(403)
+        if request.endpoint == "games":
+            return
+        if request.method == "POST":
+            token = request.headers.get("X-CSRF-Token", "")
+            if not token or not token.isascii() or not hmac.compare_digest(token, session.get("csrf", "")):
+                abort(403)
+        if request.endpoint not in ("index", "login", "static"):
+            if not session.get("admin") or time.time() > session.get("expires", 0):
+                abort(401)
+
+    @app.get("/")
+    def index():
+        if time.time() > session.get("expires", 0):
+            session.clear()
+        return render_template("index.html", csrf=session.setdefault("csrf", secrets.token_hex(24)),
+                               admin=session.get("admin", False))
+
+    @app.route("/v1/games", methods=["GET", "POST"])
+    @app.post("/v1/games/withdraw")
+    def games():
+        try:
+            source = str(ipaddress.ip_address(request.headers.get("X-Kostki-IP", "")))
+        except ValueError:
+            return jsonify(error="Brak poprawnego nagłówka X-Kostki-IP."), 422
+        if request.method == "POST" and request.mimetype != "application/json":
+            abort(415)
+        upstream = http.client.HTTPConnection("127.0.0.1", 8788, timeout=3)
+        try:
+            upstream.request(request.method, request.path, request.get_data(),
+                             {"Content-Type": "application/json", "X-Kostki-IP": source})
+            reply = upstream.getresponse()
+            return Response(reply.read(65536), status=reply.status, content_type="application/json")
+        except (OSError, http.client.HTTPException):
+            return jsonify(error="Katalog niedostępny."), 503
+        finally:
+            upstream.close()
+
+    @app.post("/login")
+    def login():
+        password = request.form.get("password", "")
+        with LOCK:
+            while FAILURES and FAILURES[0] < time.monotonic() - 300:
+                FAILURES.popleft()
+            if len(FAILURES) >= 12:
+                return jsonify(error="Za dużo prób. Odczekaj pięć minut."), 429
+            if not check_password_hash((ETC / "password").read_text().strip(), password):
+                FAILURES.append(time.monotonic())
+                return jsonify(error="Nieprawidłowe hasło."), 403
+            FAILURES.clear()
+        session.clear()
+        session.permanent = True
+        session.update(admin=True, expires=time.time() + 1800, csrf=secrets.token_hex(24))
+        return jsonify(ok=True)
+
+    @app.post("/logout")
+    def logout():
+        session.clear()
+        return jsonify(ok=True)
+
+    @app.get("/status")
+    def status():
+        return jsonify(snapshot())
+
+    @app.post("/control/<unit>/<action>")
+    def command(unit, action):
+        with LOCK:
+            if unit in ("master", "world") and action in ACTIONS and unit_state("update").get("ActiveState") == "activating":
+                return jsonify(error="Trwa aktualizacja. Poczekaj na jej zakończenie."), 409
+            if unit == "update" and action == "start" and not (ETC / "signers").is_file():
+                return jsonify(error="Dodaj klucz publiczny wydawcy w konsoli kontenera."), 409
+            if unit == "world" and action in ("start", "restart") and not game_ready():
+                return jsonify(error="Brak eksportu gry dla Linux."), 409
+            try:
+                output = control(unit, action)
+            except (RuntimeError, subprocess.TimeoutExpired):
+                return jsonify(error="Polecenie nie powiodło się. Sprawdź dziennik."), 503
+        return jsonify(ok=True, output=output)
+
+    @app.post("/settings")
+    def settings():
+        public = request.form.get("public") == "on"
+        if public and not (ETC / "domain").read_text().strip():
+            return jsonify(error="Brak domeny katalogu."), 400
+        name = request.form.get("name", "").strip()
+        port = request.form.get("port", "")
+        interval = request.form.get("interval", "")
+        if not (name.isprintable() and 1 <= len(name) <= 32 and not name.startswith("-")
+                and port.isascii() and port.isdigit() and len(port) <= 5 and 1024 <= int(port) <= 65535
+                and int(port) != 42068 and interval.isascii() and interval.isdigit()
+                and len(interval) <= 4 and 1 <= int(interval) <= 1440):
+            return jsonify(error="Sprawdź nazwę, port UDP i odstęp autozapisu."), 400
+        with LOCK:
+            write_config(dict(name=name, port=int(port), interval=int(interval), public=public,
+                              boot=request.form.get("boot") == "on"))
+        return jsonify(ok=True)
+
+    @app.post("/automatic")
+    def automatic():
+        with LOCK:
+            if request.form.get("auto") == "on":
+                if not (ETC / "signers").is_file():
+                    return jsonify(error="Brak klucza wydawcy."), 409
+                (DATA / "auto").touch()
+            else:
+                (DATA / "auto").unlink(missing_ok=True)
+        return jsonify(ok=True)
+
+    return app
+
+
+if __name__ == "__main__":
+    from waitress import serve
+    serve(create_app(), host=(ETC / "ip").read_text().strip(), port=8080, threads=6,
+          max_request_body_size=8192, connection_limit=100, channel_timeout=30)

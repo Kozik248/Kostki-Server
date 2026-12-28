@@ -1,0 +1,94 @@
+"""Build the offline application bundle, the Proxmox installer and release manifest."""
+import argparse
+import io
+import json
+import hashlib
+import shutil
+import subprocess
+import tarfile
+import tempfile
+from pathlib import Path
+from updater import ARCHIVE, FILES, digest, verify, version
+
+HERE = Path(__file__).resolve().parent
+STUB = r"""#!/bin/bash
+set -Eeuo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+export KOSTKI_PAYLOAD="$work/payload.tar"
+tail -c @SIZE@ -- "$0" > "$KOSTKI_PAYLOAD"
+printf '%s  %s\n' '@HASH@' "$KOSTKI_PAYLOAD" | sha256sum --quiet -c -
+tar -xf "$KOSTKI_PAYLOAD" -C "$work"
+if [[ ${1:-} == --check ]]; then
+    cd "$work"
+    sha256sum --quiet -c SHA256SUMS
+    tar -tzf kostki-server.tar.gz >/dev/null
+    echo "OK: kostki-install.run"
+    exit 0
+fi
+bash "$work/install.sh" "$@"
+exit 0
+"""
+
+
+def add(tar, name, data):
+    entry = tarfile.TarInfo(name)
+    entry.size = len(data)
+    entry.mode = 0o755 if name.endswith(".sh") else 0o644
+    tar.addfile(entry, io.BytesIO(data))
+
+
+def normalized(path):
+    return path.read_bytes().replace(b"\r\n", b"\n")
+
+
+def build(out, key):
+    out.mkdir(parents=True, exist_ok=True)
+    number = (HERE / "VERSION").read_text().strip()
+    version(number)
+    archive = out / ARCHIVE
+    with tarfile.open(archive, "w:gz", compresslevel=2) as tar:
+        for name in FILES:
+            add(tar, name, normalized((HERE.parent if name == "master.py" else HERE) / name))
+    manifest = out / "kostki.json"
+    manifest.write_bytes(json.dumps(dict(format=1, version=number, sha256=digest(archive))).encode("ascii"))
+    (out / "kostki.json.sig").unlink(missing_ok=True)
+    scripts = {name: normalized(HERE / name) for name in ("action.sh", "install.sh", "admin.py", "updater.py")}
+    scripts.update({"units/" + p.name: normalized(p) for p in (HERE / "units").glob("kostki-*")})
+    with tempfile.TemporaryDirectory(dir=out) as folder:
+        if key:
+            pub = subprocess.check_output(["ssh-keygen", "-y", "-f", str(key)]).split()
+            if pub[0] != b"ssh-ed25519":
+                raise ValueError("Wymagany klucz Ed25519")
+            scripts["publisher.pub"] = b" ".join(pub[:2]) + b"\n"
+            subprocess.run(["ssh-keygen", "-Y", "sign", "-f", str(key), "-n", "kostki-release", str(manifest)], check=True)
+            signers = Path(folder) / "signers"
+            signers.write_bytes(b"kostki " + scripts["publisher.pub"])
+            verify(manifest, signers)
+        payload = Path(folder) / "payload.tar"
+        with tarfile.open(payload, "w") as tar:
+            hashes = [digest(archive) + "  " + ARCHIVE]
+            tar.add(archive, arcname=ARCHIVE)
+            for name, data in scripts.items():
+                add(tar, name, data)
+                hashes.append(hashlib.sha256(data).hexdigest() + "  " + name)
+            add(tar, "SHA256SUMS", ("\n".join(hashes) + "\n").encode())
+        installer = out / "kostki-install.run"
+        stub = STUB.replace("@SIZE@", str(payload.stat().st_size)).replace("@HASH@", digest(payload))
+        with installer.open("wb") as file, payload.open("rb") as src:
+            file.write(stub.encode("ascii"))
+            shutil.copyfileobj(src, file, 1024**2)
+    checksum = digest(installer)
+    (out / "kostki-install.sha256").write_bytes((checksum + "  " + installer.name + "\n").encode("ascii"))
+    (out / "nginx.example.conf").write_bytes(normalized(HERE / "nginx.example.conf"))
+    print(installer, checksum)
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--out", type=Path, default=Path("dist"))
+    cli.add_argument("--sign-key", type=Path)
+    args = cli.parse_args()
+    build(args.out, args.sign_key)

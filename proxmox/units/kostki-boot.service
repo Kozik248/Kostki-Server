@@ -1,0 +1,11 @@
+[Unit]
+Description=Start the configured Kostki world on boot
+After=kostki-master.service kostki-panel.service
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/sbin/runuser -u kostki-world -- /usr/bin/python3 -B /opt/kostki/current/world.py --boot
+ExecStart=/usr/bin/systemctl --no-block start kostki-world.service
+
+[Install]
+WantedBy=multi-user.target

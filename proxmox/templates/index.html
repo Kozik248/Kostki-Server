@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kostki · Centrum serwera</title>
+<meta name="csrf" content="{{ csrf }}">
+<link rel="stylesheet" href="/static/panel.css">
+<script defer src="/static/panel.js"></script>
+</head>
+<body>
+<header><div class="bar"><div class="brand"><svg viewBox="0 0 42 46" width="38" height="42" aria-hidden="true"><path fill="#befbed" d="M21 1 41 11 21 21 1 11Z"/><path fill="#36dbbd" d="M1 14 19 24V45L1 35Z"/><path fill="#199a9b" d="M41 14 23 24V45L41 35Z"/></svg>KOSTKI</div><span class="sub">Centrum serwera</span>
+{% if admin %}<div class="right"><span id="sync"></span><button id="logout">Wyloguj</button></div>{% endif %}</div></header>
+<main>
+{% if not admin %}
+<section class="login"><div class="kicker">ADMINISTRACJA</div><h1>Zaloguj się</h1>
+<form id="login"><label>Hasło administratora<input required name="password" type="password" autocomplete="current-password" autofocus></label><button class="primary">Otwórz panel →</button></form>
+<p>Hasło ustawiasz w konsoli serwera.</p></section>
+{% else %}
+<div class="intro"><div><div class="kicker" id="host">ŁĄCZENIE</div><h1>Przegląd serwera</h1></div><button id="refresh">↻ Odśwież</button></div>
+<div class="stats"><article><small>Aktywne gry</small><strong id="count">—</strong></article><article><small>Gracze online</small><strong id="players">—</strong></article><article><small>Pamięć usług</small><strong id="ram">—</strong></article><article><small>Wolny dysk</small><strong id="disk">—</strong></article></div>
+<nav><button data-tab="overview" class="selected">Usługi i gry</button><button data-tab="settings">Ustawienia świata</button><button data-tab="updates">Aktualizacje</button><button data-tab="logs">Dziennik</button></nav>
+<div id="overview">
+<div class="services">
+{% for unit, name in [('master','Katalog gier'),('world','Serwer świata')] %}
+<section><div class="row"><h2>{{ name }}</h2><span class="badge" id="state-{{unit}}">…</span></div>
+<p class="endpoint" id="addr-{{unit}}"></p><p id="since-{{unit}}"></p>
+<div class="actions">
+{% for action,label in [('start','Uruchom'),('restart','Restart'),('stop','Zatrzymaj')] %}<button data-unit="{{unit}}" data-action="{{action}}" disabled>{{label}}</button>{% endfor %}
+</div></section>{% endfor %}
+</div>
+<section><div class="row"><h2>Gry w katalogu</h2><span class="meta">LAN / HTTPS</span></div>
+<div class="table"><table><thead><tr><th>Świat</th><th>Lista</th><th>Adres gry</th><th>Gracze</th></tr></thead><tbody id="games"></tbody></table></div><p id="empty"></p>
+<p>Usługi powyżej dotyczą tego kontenera. Zewnętrznymi grami zarządzają ich gospodarze.</p></section></div>
+<section id="settings" hidden><h2>Świat na tym serwerze</h2>
+<form id="worldForm"><div class="fields">
+<label>Nazwa świata<input required maxlength="32" name="name"></label>
+<label>Port gry UDP<input required type="number" min="1024" max="65535" name="port"></label>
+<label>Autozapis co ile minut<input required type="number" min="1" max="1440" name="interval"></label></div>
+<label class="check"><input type="checkbox" name="boot">Uruchamiaj świat przy starcie kontenera</label>
+<label class="check"><input type="checkbox" name="public">Publikuj przez HTTPS zamiast na liście LAN</label>
+<p>Publikacja ujawnia adres IPv4 i port gry. Tunel obsługuje katalog. Gracze potrzebują bezpośredniego dostępu do portu UDP. Zmiany świata obowiązują od kolejnego uruchomienia.</p>
+<button class="primary">Zapisz ustawienia</button></form>
+<h3>Połączenie</h3><p id="network"></p></section>
+<section id="updates" hidden><div class="row"><h2>Aktualizacje</h2><span class="badge" id="version"></span></div>
+<p id="updateStatus"></p><p id="signing"></p>
+<form id="autoForm"><label class="check"><input name="auto" type="checkbox">Sprawdzaj i instaluj podpisane wydania codziennie</label>
+<p>Instalacja czeka na zatrzymanie świata. Podczas zmiany wersji panel może poprosić o ponowne logowanie.</p>
+<div class="actions"><button class="primary">Zapisz</button><button type="button" data-unit="update" data-action="start" disabled>Sprawdź i zainstaluj</button></div></form></section>
+<section id="logs" hidden><div class="row"><h2>Dziennik usług</h2><div class="actions">
+{% for unit,name in [('master','Katalog'),('world','Świat'),('update','Aktualizacje')] %}<button data-unit="{{unit}}" data-action="logs">{{name}}</button>{% endfor %}</div></div><pre id="output">Wybierz usługę.</pre></section>
+{% endif %}
+<div id="message" role="status" hidden></div></main></body></html>

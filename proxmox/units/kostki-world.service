@@ -1,0 +1,17 @@
+[Unit]
+Description=Kostki world
+Wants=network-online.target
+After=network-online.target kostki-master.service
+
+[Service]
+User=kostki-world
+WorkingDirectory=/opt/kostki/current
+ExecStart=/usr/bin/python3 -B /opt/kostki/current/world.py
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+Environment=HOME=/var/lib/kostki-world
+Environment=XDG_DATA_HOME=/var/lib/kostki-world/data
+StateDirectory=kostki-world
+StateDirectoryMode=0700
