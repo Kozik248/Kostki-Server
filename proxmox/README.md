@@ -2,7 +2,9 @@
 
 Kreator tworzy jeden nieuprzywilejowany kontener Debian 13 amd64. W środku działają katalog gier i panel oraz opcjonalnie jeden dedykowany świat. Pozostałe serwery mogą zgłaszać się do katalogu z innych komputerów. Ich ustawienia i zapisy są u ich gospodarzy.
 
-**Istniejąca trasa**
+**Dostęp lokalny** — z komputera w zaufanej sieci wejdź na `http://IP_KONTENERA:8080`. Adres oraz hasło wyświetlą się po instalacji. Domena i serwer pośredniczący są opcjonalne.
+
+**Opcjonalna trasa zewnętrzna**
 Internet → Cloudflare Tunnel → Twój Nginx → prywatny adres kontenera na TCP 8080
 
 Instalator nie zmienia konfiguracji Cloudflare, Nginxa ani routera. Nie potrzebuje tokenu tunelu. Udostępnij osobną nazwę hosta obsługiwaną już przez tunel, bez prefiksu ścieżki. Nginx musi mieć dostęp do kontenera przez zaufaną sieć. Ostatni odcinek używa HTTP.
@@ -11,9 +13,9 @@ Instalator nie zmienia konfiguracji Cloudflare, Nginxa ani routera. Nie potrzebu
 
 | Co | Przykład | Gdzie użyć |
 |---|---|---|
-| Domena HTTPS | `gry.example.org` | Instalator, Nginx, klient gry |
+| Domena HTTPS | `gry.example.org` | Zakładka Sieć, Nginx, klient gry |
 | Źródło połączeń z cloudflared widziane przez Nginx | `192.168.1.10` | Dyrektywa `allow` w Nginxie |
-| Adres Nginxa widziany przez kontener | `192.168.1.20` | Drugie pytanie instalatora |
+| Adres Nginxa widziany przez kontener | `192.168.1.20` | Zakładka Sieć |
 | Nowy kontener | `192.168.1.50/24` | Kreator i adres docelowy w Nginxie |
 | Brama | `192.168.1.1` | Przy ręcznym ustawieniu IPv4 |
 
@@ -44,15 +46,21 @@ Porównaj sumę z zaufaną lokalną kopią. Opcja `--check` sprawdza zawartość
 
 ### Pytania kreatora
 
-1. Wpisz domenę małymi literami bez `https://` oraz prywatny IPv4 Nginxa.
-2. Wybierz wolny numer CT, magazyn kontenera i magazyn szablonów. Ustaw most, np. `vmbr0`.
-3. Standard to **4 vCPU, 8192 MiB RAM, 20 GiB dysku** oraz 512 MiB swap. To zasoby kontenera z grą. Opcja 2 pozwala zmienić zasoby, np. ustawić 10 GiB. Przy mniejszym dysku pilnuj wolnego miejsca na wydania i zapisy.
-4. Wybierz DHCP z rezerwacją lub wpisz wolny adres z maską i bramę. Sprawdź podsumowanie i zatwierdź przez `t`.
-5. **Zapisz wygenerowane hasło administratora** i adres CT z końca instalacji. Katalog i panel uruchamiają się od razu. Świat początkowo jest zatrzymany.
+1. Wybierz wolny numer CT, magazyn kontenera i magazyn szablonów. Ustaw most, np. `vmbr0`.
+2. Standard to **4 vCPU, 8192 MiB RAM, 20 GiB dysku** oraz 512 MiB swap. To zasoby kontenera z grą. Opcja 2 pozwala zmienić zasoby, np. ustawić 10 GiB. Przy mniejszym dysku pilnuj wolnego miejsca na wydania i zapisy.
+3. Wybierz DHCP z rezerwacją lub wpisz wolny adres z maską i bramę. Sprawdź podsumowanie i zatwierdź przez `t`.
+4. **Zapisz wygenerowane hasło administratora** i adres CT z końca instalacji. Katalog i panel uruchamiają się od razu. Świat początkowo jest zatrzymany.
 
 Jeżeli masz już osobny, czysty Debian 13 amd64 z systemd, możesz uruchomić tam ten sam plik. Po potwierdzeniu zainstaluje usługi bez tworzenia kolejnego CT. Nie uruchamiaj samodzielnie źródłowego `install.sh` bez paczki.
 
-## 3. Skieruj istniejącego Nginxa na kontener
+## 3. Zaloguj się lokalnie i opcjonalnie włącz domenę
+
+1. W zaufanej sieci otwórz np. `http://192.168.1.50:8080`. Użyj adresu z podsumowania i hasła administratora. Lokalny HTTP nie szyfruje danych. Ogranicz dostęp zaporą do zaufanych komputerów i Nginxa. Z sieci publicznej używaj wyłącznie HTTPS.
+2. Jeśli korzystasz wyłącznie z LAN, możesz przejść do kroku 4. Aby skonfigurować dostęp zewnętrzny, otwórz **Sieć**, zaznacz **Włącz dostęp przez domenę HTTPS** i wpisz samą domenę oraz prywatny adres IPv4 Nginxa. Kliknij **Zapisz ustawienia sieci**.
+3. Panel stosuje zmiany od razu. Przy zmianie domeny lub proxy z sesji HTTPS zaloguj się ponownie pod nowym adresem lub lokalnie. Odznaczenie opcji i zapis wyłącza dostęp przez domenę i przełącza ustawienia publikacji świata na LAN. Jeżeli świat już działa, uruchom go ponownie, żeby zmienił katalog.
+4. Użytkownicy 1.0.0 mogą zaktualizować usługę z panelu. Ustawienia poprzedniej wersji pozostają aktywne do pierwszego zapisu w zakładce Sieć.
+
+### Własny Nginx
 
 Skorzystaj z [nginx.example.conf](nginx.example.conf). Zachowaj kopię aktualnej konfiguracji. Przykład zakłada, że tunel dochodzi do Nginxa po HTTP na porcie 80. Zachowaj własny port i sposób odbioru ruchu. Podmień domenę, źródło tunelu i wszystkie trzy adresy `proxy_pass`. Strefy limitów wstaw w kontekście `http`. Jeśli masz już blok `server` tej domeny, połącz reguły w jednym bloku. Sprawdź konfigurację przed przeładowaniem.
 
@@ -62,7 +70,7 @@ nginx -t && systemctl reload nginx
 
 Nginx musi dostawać prawidłowy Host, `X-Forwarded-Proto: https` i `CF-Connecting-IP` z zaufanego tunelu. Ogranicz tę trasę do źródła cloudflared. Gdy używasz modułu realip, filtruj źródło przed podmianą adresu, np. zaporą na dedykowanym porcie. Jeśli procesy działają na tym samym serwerze, sprawdź czy źródłem jest `127.0.0.1`. Zablokuj bezpośredni dostęp z internetu. Nginx ma **nadpisać** nagłówek `X-Kostki-IP` wartością `$http_cf_connecting_ip`. Aplikacja sprawdza adres Nginxa i nazwę domeny. [Nagłówki Cloudflare](https://developers.cloudflare.com/fundamentals/reference/http-headers/) · [proxy_set_header w Nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)
 
-- TCP 8080 dopuść wyłącznie z Nginxa. Bezpośrednie otwarcie adresu CT w przeglądarce powinno zwrócić 403.
+- TCP 8080 dopuść wyłącznie z zaufanej sieci administracyjnej i Nginxa. Nie wystawiaj portu bezpośrednio do internetu. Adres LAN wymaga prywatnego źródła IPv4 i zgodnego nagłówka Host z portem 8080.
 - TCP 8787 jest dla zaufanej sieci LAN. TCP 8788 słucha tylko na pętli lokalnej CT. Żadnego z tych portów nie przekierowuj w routerze.
 - Wyłącz cache dla domeny. Ścieżki gry `/v1/games` i `/v1/games/withdraw` mają działać bez strony logowania Cloudflare Access i bez wyzwań przeglądarkowych. Resztę domeny można dodatkowo chronić przez Access. Panel wymaga własnego hasła. Sesja wygasa po 30 minutach.
 - Wpisz w przeglądarce `https://gry.example.org/`. Powinien pojawić się ekran logowania. Sprawdź `https://gry.example.org/v1/games`. Oczekiwany wynik na początku to `{"games":[]}`. Zapytanie o `/status` bez logowania powinno zwrócić 401.
@@ -95,7 +103,7 @@ journalctl -u kostki-panel -u kostki-master -u kostki-world -n 100 --no-pager
 systemctl list-timers kostki-update.timer
 ```
 
-Pierwsze polecenie zmienia hasło i unieważnia sesje. Dane gry są w `/var/lib/kostki-world/data/godot/app_userdata/Kostki`, ustawienia świata w `/var/lib/kostki-panel/world.json`, a adresy w `/etc/kostki/{ip,proxy,domain}`. Po ręcznej zmianie adresów sprawdź konfigurację Nginxa i uruchom ponownie kontener. Kreator zachowuje CT po błędzie, aby można było odczytać dzienniki. Nie nadpisuje istniejących usług.
+Pierwsze polecenie zmienia hasło i unieważnia sesje. Dane gry są w `/var/lib/kostki-world/data/godot/app_userdata/Kostki`, ustawienia świata w `/var/lib/kostki-panel/world.json`, adres lokalny w `/etc/kostki/ip`, a ustawienia domeny i Nginxa po pierwszym zapisie w `/var/lib/kostki-panel/network.json`. Kreator zachowuje CT po błędzie, aby można było odczytać dzienniki. Nie nadpisuje istniejących usług.
 
 | Objaw | Co sprawdzić |
 |---|---|
@@ -125,7 +133,7 @@ pct push 123 /root/kostki-release.pub /root/kostki-release.pub
 pct exec 123 -- kostki-admin trust /root/kostki-release.pub
 ```
 
-3. Do następnego wydania zwiększ numer w `proxmox/VERSION` i w głównym `install.sh`, np. do `1.0.1`. Sprawdź, czy klucz w skrypcie odpowiada kluczowi wydawcy. Zaktualizuj adres i sumę SHA-256 skryptu w README. Użyj Python 3.11+ i OpenSSH z obsługą podpisów.
+3. Do następnego wydania zwiększ numer w `proxmox/VERSION` i w głównym `install.sh`, np. do `1.1.1`. Sprawdź, czy klucz w skrypcie odpowiada kluczowi wydawcy. Zaktualizuj adres i sumę SHA-256 skryptu w README. Użyj Python 3.11+ i OpenSSH z obsługą podpisów.
 
 ```powershell
 python -B proxmox/build.py --sign-key "$HOME\.ssh\kostki-release"

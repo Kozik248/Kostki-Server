@@ -110,7 +110,7 @@ def healthy(units):
             return subprocess.run(["curl", "-qs", "-o", "/dev/null", "-w", "%{http_code}",
                                    "--noproxy", "*", "--max-time", "2", "http://" + url],
                                   capture_output=True, text=True).stdout
-        if status(ip + ":8080/") != "403":  # supplied Host is deliberately not the public domain
+        if status(ip + ":8080/health") != "200":
             continue
         if "master" not in units or (state("master") == "active" and
                 all(status(host + "/v1/games") == "200" for host in (ip + ":8787", "127.0.0.1:8788"))):

@@ -28,3 +28,8 @@ label{display:block;margin:20px 0 6px}input:not([type=checkbox]){width:100%;back
 pre{background:#071019;padding:15px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto}
 #message{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);padding:14px 20px;background:#1d3448;border:1px solid #5895af;box-shadow:0 10px 38px #0007;max-width:90vw}
 @media(max-width:780px){.bar,main{padding:0 14px}.services,.fields{grid-template-columns:1fr;gap:0}.stats{grid-template-columns:1fr 1fr;gap:8px}.sub,#sync{display:none}.row{flex-wrap:wrap}section,article{padding:15px}.bar{height:64px}.intro{margin:18px 0}.actions button{padding:10px}strong{font-size:22px}.login{margin:8vh auto}}
+
+.addresses{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px}
+#access>.addresses{margin-top:20px;padding:18px;background:#0b1825;border:1px solid var(--line)}
+#access .endpoint{margin-top:4px}#access form{margin-top:22px;border-top:1px solid var(--line)}
+#access .check{font-weight:600}#networkResult{color:var(--mint)}.notice{color:#ffd69e}

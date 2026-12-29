@@ -1,7 +1,32 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const token=document.querySelector('meta[name=csrf]').content;
-let timer, initialized=false, polling=false;
+let timer, initialized=false, polling=false, disconnected=false;
+const networkForm=$('networkForm');
+function networkFields(){
+  const enabled=$('enableDomain').checked;
+  $('proxyFields').hidden=!enabled;
+  for(const name of ['domain','proxy']) networkForm.elements.namedItem(name).disabled=!enabled;
+  $('networkHint').textContent=enabled?'Ustawienia zaczną działać po zapisaniu.':'Po zapisaniu dostęp przez domenę zostanie wyłączony. Lista publiczna tego katalogu będzie niedostępna.';
+}
+function networkStatus(s, reset){
+  $('networkState').textContent=s.domain?'LAN + HTTPS':'Tylko LAN';
+  $('networkState').className='badge good';
+  $('localURL').textContent='http://'+s.ip+':8080';
+  $('lanCatalog').textContent=s.ip+':8787';
+  $('addr-master').textContent=(s.domain?'https://'+s.domain:'http://'+s.ip+':8787')+'/v1/games';
+  const publish=$('worldForm').elements.namedItem('public');
+  publish.disabled=!s.domain;
+  if(!s.domain)publish.checked=false;
+  $('publicHelp').textContent=s.domain?'Domena katalogu • '+s.domain:'Aby publikować przez HTTPS, skonfiguruj dostęp w zakładce Sieć.';
+  if(reset){
+    $('enableDomain').disabled=false;
+    $('enableDomain').checked=Boolean(s.domain);
+    $('saveNetwork').disabled=false;
+    for(const key of ['domain','proxy'])networkForm.elements.namedItem(key).value=s[key];
+    networkFields();
+  }
+}
 function tell(msg, error=false){
   clearTimeout(timer);
   $('message').textContent=msg;
@@ -20,18 +45,16 @@ const post=(path,form)=>call(path,form?new FormData(form):new URLSearchParams())
 const states={active:'Działa',failed:'Błąd',inactive:'Zatrzymany',activating:'Uruchamianie',deactivating:'Zatrzymywanie'};
 const size=n=> n>1073741824?(n/1073741824).toFixed(1)+' GB':Math.round(n/1048576)+' MB';
 async function refresh(){
-  if(polling)return;
+  if(polling||disconnected)return;
   polling=true;
   try{
     const s=await call('/status');
-    $('host').textContent=s.domain.toUpperCase();
+    $('host').textContent=location.host.toUpperCase();
     $('sync').textContent='Odczyt '+new Date().toLocaleTimeString('pl-PL');
     $('count').textContent=s.games.length;
     $('players').textContent=s.games.reduce((a,g)=>a+g.players,0);
     $('disk').textContent=size(s.disk[1]-s.disk[0]);
     $('ram').textContent=size(Object.values(s.services).reduce((a,v)=>a+(Number(v.MemoryCurrent)||0),0));
-    $('network').textContent='Nginx '+s.proxy+' → '+s.ip+':8080   ·   LAN '+s.ip+':8787   ·   https://'+s.domain;
-    $('addr-master').textContent='https://'+s.domain+'/v1/games';
     $('addr-world').textContent=s.config.name+'  ·  UDP '+s.config.port+'  ·  '+(s.config.public?'HTTPS':'LAN');
     for(const unit of ['master','world']){
       const v=s.services[unit], state=v.ActiveState, tag=$('state-'+unit);
@@ -65,8 +88,9 @@ async function refresh(){
         if(f) {if(f.type==='checkbox')f.checked=val;else f.value=val}
       }
       $('autoForm').elements.auto.checked=s.auto;
+      networkStatus(s,true);
       initialized=true;
-    }
+    }else networkStatus(s,false);
   }catch(e){$('sync').textContent='Brak połączenia';tell(e.message,true)}
   finally{polling=false}
 }
@@ -74,6 +98,28 @@ for(const form of document.forms){
   form.onsubmit=async e=>{
     e.preventDefault();
     try{
+      if(form===networkForm){
+        const body=new FormData(form);
+        body.set('enabled',$('enableDomain').checked?'on':'off');
+        if(location.protocol==='https:'&&!confirm('Zmiana dostępu może zakończyć tę sesję. Upewnij się, że masz dostęp lokalny. Zapisać?'))return;
+        $('saveNetwork').disabled=true;
+        $('networkResult').textContent='';
+        try{
+          const result=await call('/network',body);
+          disconnected=result.reconnect;
+          const note=result.restart?' Uruchom świat ponownie, aby zmienić katalog.':'';
+          if(disconnected){
+            $('networkResult').textContent='Zapisano. Zaloguj się ponownie w sieci lokalnej pod adresem '+result.local_url+'.'+note;
+            $('sync').textContent='Sesja zakończona';
+            $('enableDomain').disabled=true;
+            return;
+          }
+          networkStatus({...result,ip:new URL(result.local_url).hostname},true);
+          $('networkResult').textContent=(result.domain?'Zapisano domenę https://'+result.domain+'. Sprawdź przekierowanie w Nginxie.':'Zapisano. Panel jest dostępny w sieci lokalnej.')+note;
+          await refresh();
+        }finally{$('saveNetwork').disabled=disconnected}
+        return;
+      }
       await post({login:'/login',worldForm:'/settings',autoForm:'/automatic'}[form.id],form);
       if(form.id==='login'){location.reload();return}
       tell(form.id==='worldForm'?'Zapisano. Uruchom świat ponownie, aby zastosować zmiany.':'Zapisano ustawienia aktualizacji.');
@@ -82,6 +128,7 @@ for(const form of document.forms){
   }
 }
 if($('logout')){
+  $('enableDomain').onchange=networkFields;
   $('logout').onclick=async()=>{await post('/logout');location.reload()};
   $('refresh').onclick=refresh;
   for(const tab of document.querySelectorAll('[data-tab]')){

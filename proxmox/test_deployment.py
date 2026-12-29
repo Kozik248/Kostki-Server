@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from werkzeug.security import generate_password_hash
+from werkzeug.test import Client
 
 import build
 import catalog
@@ -67,6 +68,80 @@ class DashboardTests(unittest.TestCase):
                                headers={"X-Kostki-IP": "8.8.8.8", "X-Forwarded-For": "1.1.1.1"})
             self.assertEqual(res.status_code, 200)
             self.assertEqual(connector.return_value.request.call_args.args[3]["X-Kostki-IP"], "8.8.8.8")
+
+    def test_local_setup_and_migration(self):
+        for name in ("domain", "proxy"):
+            (panel.ETC / name).unlink()
+        panel.write_config(dict(name="Test", public=False, boot=False, interval=5, port=42069))
+        client = Client(panel.gateway())
+        ip = "192.168.1.50"
+        address = "http://" + ip + ":8080"
+        remote = "192.168.1.5"
+
+        def get(path="/", source=remote, url=address, **kwargs):
+            return client.open(path, base_url=url, environ_overrides={"REMOTE_ADDR": source}, **kwargs)
+
+        def post(path, **data):
+            token = re.search(rb'name="csrf" content="(.*?)"', get().data)[1].decode()
+            return get(path, method="POST", headers={"X-CSRF-Token": token, "Origin": address}, data=data)
+
+        self.assertEqual(get(source=ip).status_code, 403)  # 1.0 updater
+        self.assertEqual(get("/health", source=ip).status_code, 200)
+        self.assertEqual(get("/health").status_code, 403)
+        self.assertEqual(get(source="8.8.8.8").status_code, 403)
+        self.assertEqual(get(headers={"X-Kostki-IP": "8.8.8.8"}).status_code, 403)
+        self.assertEqual(get(url="http://example.org:8080").status_code, 403)
+        self.assertEqual(get("/v1/games").status_code, 403)
+        self.assertEqual(self.request("/").status_code, 403)
+        self.assertEqual(get("/status").status_code, 401)
+        self.assertEqual(post("/network", enabled="off").status_code, 401)
+        login = post("/login", password="test")
+        self.assertEqual(login.status_code, 200)
+        cookie = login.headers["Set-Cookie"]
+        self.assertIn("kostki-lan=", cookie)
+        self.assertNotIn("Secure", cookie)
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn(b'networkForm', get().data)
+        self.assertEqual(get("/network", method="POST", data={"enabled": "off"}).status_code, 403)
+        self.assertEqual(post("/settings", name="Test", interval=5, port=42069, public="on").status_code, 400)
+        for domain, proxy in (("bad..example.org", remote), ("https://wrong.org", remote),
+                              ("gry.example.org", ip), ("gry.example.org", "1.1.1.1"),
+                              ("gry.example.org", "127.0.0.1"), ("", remote)):
+            self.assertEqual(post("/network", enabled="on", domain=domain, proxy=proxy).status_code, 400)
+        self.assertEqual(panel.network_config(), dict(domain="", proxy=""))
+        proxy = PROXY["REMOTE_ADDR"]
+        res = post("/network", enabled="on", domain="GRY.example.org", proxy=proxy)
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.json["reconnect"])
+        self.assertEqual(panel.network_config(), dict(domain="gry.example.org", proxy=proxy))
+        self.assertEqual(get(source=proxy, url=DOMAIN).status_code, 200)
+        self.assertEqual(get(source=remote, url=DOMAIN).status_code, 403)
+        self.assertEqual(get("/status", source=proxy, url=DOMAIN).status_code, 401)
+        self.assertEqual(post("/settings", name="Test", interval=5, port=42069, public="on").status_code, 200)
+        self.assertEqual(post("/network", enabled="off").status_code, 200)
+        self.assertFalse(panel.read_config()["public"])
+        self.assertEqual(get(source=proxy, url=DOMAIN).status_code, 403)
+        self.assertIn(b'networkForm', get().data)
+
+    def test_legacy_settings_and_explicit_disable(self):
+        panel.write_config(dict(name="Test", public=True))
+        self.assertEqual(self.form("/login", password="test").status_code, 200)
+        res = self.form("/network", enabled="off")
+        self.assertTrue(res.json["reconnect"])
+        self.assertTrue(res.json["restart"])
+        self.assertTrue((panel.ETC / "domain").exists())
+        self.assertEqual(panel.network_config(), dict(domain="", proxy=""))
+        self.assertEqual(self.request("/").status_code, 403)
+        self.assertEqual(panel.create_app().test_client().get("/", base_url=DOMAIN,
+                         environ_overrides=PROXY).status_code, 403)
+
+    def test_installer_defaults(self):
+        folder = Path(__file__).resolve().parent
+        script = (folder / "install.sh").read_text(encoding="utf-8")
+        self.assertNotIn("$proxy", script)
+        self.assertNotIn("$domain", script)
+        self.assertIn("Panel LAN: http://%s:8080", script)
+        self.assertIn(":8080/health", script)
 
     def test_isolated_lists(self):
         public = catalog.create_app(True).test_client()

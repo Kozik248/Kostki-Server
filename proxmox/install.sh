@@ -57,7 +57,6 @@ pve() {
         net="$net,gw=$gw"
     fi
     echo "Nowy nieuprzywilejowany kontener $id, Debian 13, $cores vCPU, $ram MiB, $pool $disk GiB, $bridge $net"
-    echo "Domena https://$domain, zaufany adres Nginxa $proxy"
     confirm
     pveam update
     template=$(pveam available --section system | awk '$2 ~ /^debian-13-standard_.*_amd64.tar./{print $2}' | sort -V | tail -1)
@@ -77,18 +76,10 @@ pve() {
     pct push "$id" "$KOSTKI_PAYLOAD" /root/kostki-install.tar
     pct exec "$id" -- tar -xf /root/kostki-install.tar -C /root/kostki-install
     echo "Instaluję usługi wewnątrz CT $id"
-    pct exec "$id" -- bash /root/kostki-install/install.sh guest "$domain" "$proxy"
+    pct exec "$id" -- bash /root/kostki-install/install.sh guest
     echo "Konsola kontenera: pct enter $id"
 }
 
-configure() {
-    domain=$(ask 'Domena HTTPS bez https:// np. gry.example.org' '')
-    proxy=$(ask 'Adres IPv4 Nginxa widziany przez kontener' '')
-}
-validate() {
-    [[ $domain =~ ^[a-z0-9][a-z0-9.-]*\.[a-z]{2,63}$ && $domain != *..* ]] || die 'Podaj domenę małymi literami'
-    valid_lan "$proxy" || die 'Podaj prywatny IPv4 Nginxa'
-}
 guest() {
     [[ ! -d /etc/pve && ! -e /usr/bin/pveversion ]] || die 'Nie instaluj usług na hoście Proxmox'
     . /etc/os-release
@@ -100,10 +91,10 @@ guest() {
     apt-get install -y --no-install-recommends python3 python3-flask python3-waitress sudo curl openssh-client ca-certificates iproute2 \
       libx11-6 libxcursor1 libxinerama1 libxi6 libxrandr2 libgl1 libasound2t64 libfontconfig1 libpulse0 libxkbcommon0
     umask 077
-    validate
     local ip version release pass
-    ip=$(ip -4 route get "$proxy" | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1);exit}}')
-    valid_lan "$ip" && [[ $ip != "$proxy" ]] || die 'Brak odrębnego IP LAN kontenera'
+    # Prefer the source address selected by the kernel for the default route.
+    ip=$(ip -4 route get 192.0.2.1 | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1);exit}}')
+    valid_lan "$ip" || die 'Brak prywatnego IPv4 kontenera. Sprawdź adres i trasę domyślną.'
     for port in 8080 8787 8788; do
         [[ -z $(ss -lntH "sport = :$port") ]] || die "Zajęty port $port"
     done
@@ -111,10 +102,8 @@ guest() {
         id "$user" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$user"
     done
     install -d -m 755 /etc/kostki /opt/kostki /opt/kostki/releases /var/lib/kostki-updates
-    for key in ip domain proxy; do
-        printf '%s\n' "${!key}" >"/etc/kostki/$key"
-        chmod 644 "/etc/kostki/$key"
-    done
+    printf '%s\n' "$ip" >/etc/kostki/ip
+    chmod 644 /etc/kostki/ip
     mkdir -p app
     tar -xzf kostki-server.tar.gz -C app
     version=$(cat app/VERSION)
@@ -145,7 +134,7 @@ guest() {
     for attempt in {1..30}; do
         if curl -fs --max-time 2 --noproxy '*' "http://$ip:8787/v1/games" >/dev/null &&
            curl -fs --max-time 2 --noproxy '*' "http://127.0.0.1:8788/v1/games" >/dev/null &&
-           [[ $(curl -s --max-time 2 --noproxy '*' -o /dev/null -w '%{http_code}' "http://$ip:8080/") == 403 ]]; then
+           [[ $(curl -s --max-time 2 --noproxy '*' -o /dev/null -w '%{http_code}' "http://$ip:8080/health") == 200 ]]; then
             break
         fi
         sleep 1
@@ -153,19 +142,19 @@ guest() {
     curl -fsS --noproxy '*' "http://$ip:8787/v1/games"
     curl -fsS --noproxy '*' 'http://127.0.0.1:8788/v1/games'
     systemctl is-active --quiet kostki-panel.service
-    [[ $(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' "http://$ip:8080/") == 403 ]] || die 'Błąd blokady bezpośredniego dostępu do panelu'
+    [[ $(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' "http://$ip:8080/health") == 200 ]] || die 'Panel nie odpowiada'
     echo
-    printf 'Panel: https://%s\nNginx %s -> http://%s:8080\nLAN: %s:8787\nHasło administratora (zapisz teraz): %s\n' "$domain" "$proxy" "$ip" "$ip" "$pass"
+    printf 'Panel LAN: http://%s:8080\nKatalog LAN: %s:8787\nHasło administratora (zapisz teraz): %s\n' "$ip" "$ip" "$pass"
     echo 'Zmiana hasła w kontenerze: kostki-admin password'
     echo 'Katalog działa bez gry. Aby uruchomić własny świat, dodaj eksport do /opt/kostki/game.'
-    echo 'W istniejącym Nginxie zachowaj Host i nadpisz X-Kostki-IP wartością $http_cf_connecting_ip tylko od zaufanego cloudflared.'
+    echo 'Zaloguj się w zaufanej sieci lokalnej. Dostęp przez domenę możesz włączyć w zakładce Sieć.'
 }
 if [[ -f SHA256SUMS ]]; then sha256sum --quiet -c SHA256SUMS; else die 'Brak sum kontrolnych'; fi
 if [[ ${1:-} == guest ]]; then
-    domain=$2; proxy=$3; guest
+    guest
 elif command -v pct >/dev/null && [[ -d /etc/pve ]]; then
-    configure; validate; pve
+    pve
 else
     echo 'Instalacja bezpośrednio na osobnym Debianie 13.'
-    configure; confirm; guest
+    confirm; guest
 fi

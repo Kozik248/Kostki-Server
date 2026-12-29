@@ -14,11 +14,12 @@
 {% if not admin %}
 <section class="login"><div class="kicker">ADMINISTRACJA</div><h1>Zaloguj się</h1>
 <form id="login"><label>Hasło administratora<input required name="password" type="password" autocomplete="current-password" autofocus></label><button class="primary">Otwórz panel →</button></form>
-<p>Hasło ustawiasz w konsoli serwera.</p></section>
+<p>Hasło znajdziesz w podsumowaniu instalacji.</p>
+{% if lan %}<p class="notice">Połączenie lokalne HTTP jest nieszyfrowane. Loguj się tylko w zaufanej sieci.</p>{% endif %}</section>
 {% else %}
 <div class="intro"><div><div class="kicker" id="host">ŁĄCZENIE</div><h1>Przegląd serwera</h1></div><button id="refresh">↻ Odśwież</button></div>
 <div class="stats"><article><small>Aktywne gry</small><strong id="count">—</strong></article><article><small>Gracze online</small><strong id="players">—</strong></article><article><small>Pamięć usług</small><strong id="ram">—</strong></article><article><small>Wolny dysk</small><strong id="disk">—</strong></article></div>
-<nav><button data-tab="overview" class="selected">Usługi i gry</button><button data-tab="settings">Ustawienia świata</button><button data-tab="updates">Aktualizacje</button><button data-tab="logs">Dziennik</button></nav>
+<nav><button data-tab="overview" class="selected">Usługi i gry</button><button data-tab="settings">Ustawienia świata</button><button data-tab="access">Sieć</button><button data-tab="updates">Aktualizacje</button><button data-tab="logs">Dziennik</button></nav>
 <div id="overview">
 <div class="services">
 {% for unit, name in [('master','Katalog gier'),('world','Serwer świata')] %}
@@ -40,7 +41,28 @@
 <label class="check"><input type="checkbox" name="public">Publikuj przez HTTPS zamiast na liście LAN</label>
 <p>Publikacja ujawnia adres IPv4 i port gry. Tunel obsługuje katalog. Gracze potrzebują bezpośredniego dostępu do portu UDP. Zmiany świata obowiązują od kolejnego uruchomienia.</p>
 <button class="primary">Zapisz ustawienia</button></form>
-<h3>Połączenie</h3><p id="network"></p></section>
+<p id="publicHelp"></p></section>
+<section id="access" hidden>
+<div class="row"><h2>Dostęp do panelu</h2><span class="badge" id="networkState">…</span></div>
+<div class="addresses">
+<div><small>Panel lokalny</small><p class="endpoint" id="localURL"></p></div>
+<div><small>Katalog LAN w grze</small><p class="endpoint" id="lanCatalog"></p></div>
+</div>
+<p>Lokalny adres działa również po włączeniu domeny. Używaj HTTP wyłącznie w zaufanej sieci.</p>
+<form id="networkForm">
+<label class="check"><input type="checkbox" id="enableDomain" disabled>Włącz dostęp przez domenę HTTPS</label>
+<div id="proxyFields" hidden>
+<div class="addresses">
+<label>Domena bez https://<input name="domain" placeholder="gry.example.org" maxlength="253" autocomplete="off" disabled required></label>
+<label>Adres IPv4 Nginxa<input name="proxy" placeholder="192.168.1.20" maxlength="15" autocomplete="off" disabled required></label>
+</div>
+<p>Podaj adres Nginxa widziany przez kontener. Przekierowanie w Nginxie ustaw samodzielnie na adres panelu lokalnego, zachowując Host i przekazując X-Kostki-IP ze swojego tunelu.</p>
+</div>
+<p id="networkHint"></p>
+<div class="actions"><button class="primary" id="saveNetwork" disabled>Zapisz ustawienia sieci</button></div>
+<p id="networkResult" role="status"></p>
+</form>
+</section>
 <section id="updates" hidden><div class="row"><h2>Aktualizacje</h2><span class="badge" id="version"></span></div>
 <p id="updateStatus"></p><p id="signing"></p>
 <form id="autoForm"><label class="check"><input name="auto" type="checkbox">Sprawdzaj i instaluj podpisane wydania codziennie</label>

@@ -2,7 +2,7 @@
 # Kostki Server. Verify this file against the SHA-256 printed in the release instructions.
 set -euo pipefail
 umask 077
-version=1.0.0
+version=1.1.0
 base="https://github.com/Kozik248/Kostki-Server/releases/download/v$version"
 case "${1:-}" in
   --check) ;;

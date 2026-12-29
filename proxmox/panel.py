@@ -3,6 +3,7 @@ import hmac
 import http.client
 import ipaddress
 import json
+import re
 import secrets
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ from pathlib import Path
 from urllib.request import build_opener, ProxyHandler
 
 from flask import Flask, Response, abort, jsonify, render_template, request, session
+from master import local
 from werkzeug.security import check_password_hash
 
 BASE = Path(__file__).resolve().parent
@@ -60,20 +62,41 @@ def read_config():
     return json.loads((DATA / "world.json").read_text(encoding="utf-8"))
 
 
-def write_config(data):
-    path = DATA / "world.new"
+def write_config(data, name="world"):
+    path = DATA / (name + ".new")
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     path.chmod(0o644)
-    path.replace(DATA / "world.json")
+    path.replace(DATA / (name + ".json"))
 
 
 def game_ready():
     return all((GAME / name).is_file() for name in ("Kostki.x86_64", "Kostki.pck"))
 
 
+def network_config():
+    path = DATA / "network.json"
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    # Installations upgraded from 1.0 keep their original, root-owned settings.
+    return {key: (ETC / key).read_text().strip() if (ETC / key).is_file() else ""
+            for key in ("domain", "proxy")}
+
+
+def private_ip(value):
+    try:
+        return local(value) and not value.startswith("127.")
+    except (ValueError, TypeError):
+        return False
+
+
+def valid_domain(value):
+    return (len(value) <= 253 and value.isascii() and
+            re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", value))
+
+
 def snapshot():
     ip = (ETC / "ip").read_text().strip()
-    domain = (ETC / "domain").read_text().strip()
+    network = network_config()
     services = {key: unit_state(key) for key in UNITS}
     games = []
     unavailable = []
@@ -85,8 +108,8 @@ def snapshot():
         except (ValueError, KeyError, OSError, TypeError):
             unavailable.append(kind)
     disk = shutil.disk_usage(DATA)
-    return dict(ip=ip, domain=domain, services=services, games=games, unavailable=unavailable,
-                proxy=(ETC / "proxy").read_text().strip(), config=read_config(),
+    return dict(ip=ip, domain=network["domain"], services=services, games=games, unavailable=unavailable,
+                proxy=network["proxy"], config=read_config(),
                 disk=[disk.used, disk.total], version=(BASE / "VERSION").read_text().strip(),
                 auto=(DATA / "auto").exists(), signed=(ETC / "signers").is_file(),
                 world_ready=game_ready(),
@@ -94,13 +117,24 @@ def snapshot():
                         if Path("/var/lib/kostki-updates/status").exists() else "Brak prób aktualizacji"))
 
 
-def create_app():
+def gateway():
+    # Keep signing secrets and cookie policies separate even on concurrent requests.
+    lan = create_app(lan=True)
+    public = create_app()
+    address = (ETC / "ip").read_text().strip() + ":8080"
+
+    def dispatch(environ, start_response):
+        app = lan if environ.get("HTTP_HOST") == address else public
+        return app(environ, start_response)
+    return dispatch
+
+
+def create_app(lan=False):
     app = Flask(__name__)
-    proxy = (ETC / "proxy").read_text().strip()
-    domain = (ETC / "domain").read_text().strip()
-    app.config.update(SECRET_KEY=secrets.token_bytes(32), SESSION_COOKIE_SECURE=True,
+    ip = (ETC / "ip").read_text().strip()
+    app.config.update(SECRET_KEY=secrets.token_bytes(32), SESSION_COOKIE_SECURE=not lan,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
-                      SESSION_COOKIE_NAME="__Host-kostki", PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
+                      SESSION_COOKIE_NAME="kostki-lan" if lan else "__Host-kostki", PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
                       MAX_CONTENT_LENGTH=8192)
 
     @app.after_request
@@ -112,11 +146,32 @@ def create_app():
 
     @app.before_request
     def authorize():
-        if request.remote_addr != proxy or request.host.lower() != domain:
-            abort(403)
-        if request.endpoint == "games":
-            return
+        source = request.remote_addr
+        host = request.headers.get("Host", "").lower()
+        network = network_config()
+        if lan:
+            if host != ip + ":8080" or not private_ip(source):
+                abort(403)
+            if request.endpoint == "health" and source == ip:
+                return
+            # The 1.0 updater probes / from the container itself and expects 403.
+            if source == ip or request.endpoint in ("games", "health"):
+                abort(403)
+            if any(name in request.headers for name in
+                   ("X-Kostki-IP", "CF-Connecting-IP", "Forwarded", "X-Forwarded-For", "X-Real-IP")):
+                abort(403)
+        else:
+            if (not network["domain"] or not network["proxy"] or source != network["proxy"]
+                    or host != network["domain"] or request.endpoint == "health"):
+                abort(403)
+            if request.endpoint == "games":
+                return
+        if session and session.get("host") != host:
+            session.clear()
         if request.method == "POST":
+            expected = ("http://" if lan else "https://") + host
+            if request.headers.get("Origin", expected) != expected:
+                abort(403)
             token = request.headers.get("X-CSRF-Token", "")
             if not token or not token.isascii() or not hmac.compare_digest(token, session.get("csrf", "")):
                 abort(403)
@@ -124,11 +179,16 @@ def create_app():
             if not session.get("admin") or time.time() > session.get("expires", 0):
                 abort(401)
 
+    @app.get("/health")
+    def health():
+        return jsonify(ok=True)
+
     @app.get("/")
     def index():
         if time.time() > session.get("expires", 0):
             session.clear()
-        return render_template("index.html", csrf=session.setdefault("csrf", secrets.token_hex(24)),
+        session["host"] = request.host.lower()
+        return render_template("index.html", lan=lan, csrf=session.setdefault("csrf", secrets.token_hex(24)),
                                admin=session.get("admin", False))
 
     @app.route("/v1/games", methods=["GET", "POST"])
@@ -165,7 +225,7 @@ def create_app():
             FAILURES.clear()
         session.clear()
         session.permanent = True
-        session.update(admin=True, expires=time.time() + 1800, csrf=secrets.token_hex(24))
+        session.update(admin=True, host=request.host.lower(), expires=time.time() + 1800, csrf=secrets.token_hex(24))
         return jsonify(ok=True)
 
     @app.post("/logout")
@@ -192,11 +252,35 @@ def create_app():
                 return jsonify(error="Polecenie nie powiodło się. Sprawdź dziennik."), 503
         return jsonify(ok=True, output=output)
 
+    @app.post("/network")
+    def change_network():
+        enabled = request.form.get("enabled")
+        if enabled not in ("on", "off"):
+            return jsonify(error="Wybierz tryb dostępu."), 400
+        domain = request.form.get("domain", "").strip().lower()
+        proxy = request.form.get("proxy", "").strip()
+        if enabled == "on":
+            if not valid_domain(domain):
+                return jsonify(error="Podaj samą domenę, np. gry.example.org, bez protokołu i ścieżki."), 400
+            if not private_ip(proxy) or proxy == ip:
+                return jsonify(error="Wpisz prywatny adres IPv4 Nginxa, różny od adresu kontenera."), 400
+        else:
+            domain = proxy = ""
+        with LOCK:
+            old = network_config()
+            world = read_config()
+            if not domain and world.get("public"):
+                write_config(dict(world, public=False))
+            write_config(dict(domain=domain, proxy=proxy), "network")
+        reconnect = not lan and old != dict(domain=domain, proxy=proxy)
+        if reconnect:
+            session.clear()
+        return jsonify(ok=True, reconnect=reconnect, local_url="http://" + ip + ":8080",
+                       domain=domain, proxy=proxy, restart=world.get("public", False) and old["domain"] != domain)
+
     @app.post("/settings")
     def settings():
         public = request.form.get("public") == "on"
-        if public and not (ETC / "domain").read_text().strip():
-            return jsonify(error="Brak domeny katalogu."), 400
         name = request.form.get("name", "").strip()
         port = request.form.get("port", "")
         interval = request.form.get("interval", "")
@@ -206,6 +290,8 @@ def create_app():
                 and len(interval) <= 4 and 1 <= int(interval) <= 1440):
             return jsonify(error="Sprawdź nazwę, port UDP i odstęp autozapisu."), 400
         with LOCK:
+            if public and not network_config()["domain"]:
+                return jsonify(error="Najpierw skonfiguruj domenę i Nginx w zakładce Sieć."), 400
             write_config(dict(name=name, port=int(port), interval=int(interval), public=public,
                               boot=request.form.get("boot") == "on"))
         return jsonify(ok=True)
@@ -226,5 +312,5 @@ def create_app():
 
 if __name__ == "__main__":
     from waitress import serve
-    serve(create_app(), host=(ETC / "ip").read_text().strip(), port=8080, threads=6,
+    serve(gateway(), host=(ETC / "ip").read_text().strip(), port=8080, threads=6,
           max_request_body_size=8192, connection_limit=100, channel_timeout=30)

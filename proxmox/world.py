@@ -30,7 +30,12 @@ if "Gameplay" not in settings:
 settings["Gameplay"]["autosave_minutes"] = str(interval)
 with (data / "settings.cfg").open("w", encoding="utf-8") as file:
     settings.write(file, space_around_delimiters=False)
-domain = Path("/etc/kostki/domain").read_text().strip()
+network = Path("/var/lib/kostki-panel/network.json")
+if network.exists():
+    domain = json.loads(network.read_text())["domain"]
+else:
+    legacy = Path("/etc/kostki/domain")
+    domain = legacy.read_text().strip() if legacy.exists() else ""
 target = "https://" + domain if cfg.get("public") and domain else ip + ":8787"
 args = [str(game / "Kostki.x86_64"), "--headless", "--server", "--public", "--master", target,
         "--bind", ip, "--port", str(port), "--server-name", name, "--save-slot", "slot_1"]
