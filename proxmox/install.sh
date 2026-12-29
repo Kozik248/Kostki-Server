@@ -404,6 +404,37 @@ pve() {
     echo "  Container console: pct enter $id"
 }
 
+install_update_command() {
+    local target=$1/update fallback=$1/kostki-update existing
+    [[ -d $1 ]] || install -d -m 755 "$1"
+    if [[ -L $fallback || ( -e $fallback && ! -f $fallback ) ]]; then
+        die "Unexpected file at $fallback."
+    fi
+    if [[ -e $fallback ]] && ! grep -Fq '# Kostki console client.' "$fallback"; then
+        die "Refusing to overwrite $fallback."
+    fi
+    install -m 755 update.sh "$fallback"
+    existing=$(command -v update || :)
+    if [[ -L $target && $(readlink "$target") == "$fallback" ]]; then
+        :
+    elif [[ -n $existing || -e $target || -L $target ]]; then
+        printf '  💡  Existing update command preserved. Run kostki-update instead.\n'
+        return
+    else
+        ln -s "$fallback" "$target"
+    fi
+    printf '  ✔️  Run update as root inside this container to update Kostki Server.\n'
+}
+enable_update() {
+    [[ ! -d /etc/pve && ! -e /usr/bin/pveversion && -s /opt/kostki/current/VERSION &&
+       -x /usr/local/sbin/kostki-updater && -f /etc/systemd/system/kostki-update.service ]] ||
+        die 'Run --enable-update inside an existing Kostki Server container.'
+    [[ -s publisher.pub && -s /etc/kostki/signers ]] &&
+        grep -Fxq "kostki $(cat publisher.pub)" /etc/kostki/signers ||
+        die 'This installation does not trust this publisher.'
+    install_update_command /usr/local/bin
+}
+
 guest() {
     [[ ! -d /etc/pve && ! -e /usr/bin/pveversion ]] || die 'Do not install services on the Proxmox host.'
     . /etc/os-release
@@ -413,7 +444,7 @@ guest() {
     umask 022
     step 5 'Installing Dependencies'
     quiet apt-get update
-    quiet apt-get install -y --no-install-recommends python3 python3-flask python3-waitress sudo curl openssh-client ca-certificates iproute2 \
+    quiet apt-get install -y --no-install-recommends whiptail python3 python3-flask python3-waitress sudo curl openssh-client ca-certificates iproute2 \
       libx11-6 libxcursor1 libxinerama1 libxi6 libxrandr2 libgl1 libasound2t64 libfontconfig1 libpulse0 libxkbcommon0
     umask 077
     done_step 'Installed Dependencies'
@@ -473,6 +504,7 @@ guest() {
     systemctl is-active --quiet kostki-panel.service
     [[ $(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' "http://$ip:8080/health") == 200 ]] || die 'Panel health check failed.'
     done_step 'Started and verified Kostki Server services'
+    install_update_command /usr/local/bin
     done_step 'Completed successfully!'
     printf '\n  🚀  %sKostki Server %s setup has been successfully initialized!%s\n' "$green" "$version" "$reset"
     printf '  💡  %sAccess it using the following URL:%s\n' "$yellow" "$reset"
@@ -494,7 +526,9 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     cd -- "$(dirname -- "$0")"
     [[ -f SHA256SUMS ]] || die 'Missing checksums.'
     sha256sum --quiet -c SHA256SUMS
-    if [[ ${1:-} == guest ]]; then
+    if [[ ${1:-} == --enable-update ]]; then
+        enable_update
+    elif [[ ${1:-} == guest ]]; then
         colors "${2:-plain}"
         verbose=${3:-no}
         guest

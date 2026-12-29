@@ -57,7 +57,7 @@ def build(out, key):
     (out / "kostki.json.sig").unlink(missing_ok=True)
     for stale in ("kostki-install.run.sig", "publisher.pub", "install.sh"):
         (out / stale).unlink(missing_ok=True)
-    scripts = {name: normalized(HERE / name) for name in ("action.sh", "install.sh", "admin.py", "updater.py")}
+    scripts = {name: normalized(HERE / name) for name in ("action.sh", "install.sh", "update.sh", "admin.py", "updater.py")}
     scripts.update({"units/" + p.name: normalized(p) for p in (HERE / "units").glob("kostki-*")})
     with tempfile.TemporaryDirectory(dir=out) as folder:
         if key:

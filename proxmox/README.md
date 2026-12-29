@@ -127,6 +127,12 @@ Pierwsze polecenie zmienia hasło i unieważnia sesje. Dane gry są w `/var/lib/
 | 409 po restarcie | Poprzedni wpis wygasa po 45 sekundach |
 | Lista działa, dołączenie zawodzi | UDP, NAT, zapora, zgodność wersji, test z innej sieci |
 
+### Aktualizacja w konsoli kontenera
+
+[Instrukcja uruchomienia `update` i dodania polecenia w starszym kontenerze](../README.md#aktualizacja-w-konsoli-kontenera) dotyczy instalacji z podpisanych wydań. Na hoście Proxmox najpierw wejdź do właściwego kontenera.
+
+Polecenie uruchamia `kostki-update.service` i czeka na zakończenie tej samej usługi, z której korzystają panel i harmonogram. W trybie szczegółowym na końcu pokazuje jej dziennik. Odłożenie aktualizacji z powodu działającego świata zwraca kod 3. Błąd usługi zwraca kod 1. Aktualizacja nie zatrzymuje świata, nie zmienia harmonogramu ani nie aktualizuje pakietów Debiana.
+
 ## 6. Podpisane wydania z GitHub Releases
 
 Podpisany instalator z GitHub Releases zawiera klucz publiczny. Wystarczy włączyć aktualizacje w panelu. Poniższe kroki 1–2 dotyczą własnego klucza i lokalnej instalacji bez podpisu. Mechanizm pobiera trzy **publicznie dostępne** pliki z najnowszego stabilnego wydania `Kozik248/Kostki-Server`. Nie publikuje niczego samodzielnie. Archiwum aktualizacji obejmuje wyłącznie kod serwera.

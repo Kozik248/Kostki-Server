@@ -26,17 +26,35 @@ bash -c "$(curl -fsSL https://github.com/Kozik248/Kostki-Server/releases/latest/
 </details>
 
 <details>
-<summary>Instalacja konkretnej wersji 1.1.2 z dodatkową kontrolą SHA-256 skryptu startowego</summary>
+<summary>Instalacja konkretnej wersji 1.1.3 z dodatkową kontrolą SHA-256 skryptu startowego</summary>
 
-Krótka komenda ufa skryptowi startowemu pobranemu z GitHuba. Poniższa komenda przed uruchomieniem sprawdza także jego sumę, przypisaną do wersji 1.1.2. Nie wybiera kolejnych wydań.
+Krótka komenda ufa skryptowi startowemu pobranemu z GitHuba. Poniższa komenda przed uruchomieniem sprawdza także jego sumę, przypisaną do wersji 1.1.3. Nie wybiera kolejnych wydań.
 
 ```bash
-(set -e; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -qfsSL --proto '=https' --proto-redir '=https' https://github.com/Kozik248/Kostki-Server/releases/download/v1.1.2/install.sh -o "$f"; echo "f8298a40f5472ac1d3593e925405105f30d016133e40e563eff2c0443ea61955  $f" | sha256sum -c -; bash "$f")
+(set -e; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -qfsSL --proto '=https' --proto-redir '=https' https://github.com/Kozik248/Kostki-Server/releases/download/v1.1.3/install.sh -o "$f"; echo "7912123cb6d6137ba77c1298cf9ce48299f063cb22bf8d2bd97bc17e63e22781  $f" | sha256sum -c -; bash "$f")
 ```
 
 </details>
 
 **Pierwsze logowanie** — otwórz `http://IP_KONTENERA:8080` z innego urządzenia w zaufanej sieci. Połączenie HTTP nie jest szyfrowane. Nie przekierowuj portu 8080 w routerze. W zakładce **Sieć** możesz włączyć dostęp przez własną domenę HTTPS i podać prywatny IPv4 Nginxa. Lokalny adres pozostaje dostępny. Instalator nie konfiguruje Nginxa ani tunelu.
+
+## Aktualizacja w konsoli kontenera
+
+Jako root **w kontenerze Kostki Server** wpisz
+
+```bash
+update
+```
+
+Wybierz **YES (Silent Mode)**, aby zobaczyć wynik, albo **YES (Verbose Mode)**, aby zobaczyć także dziennik usługi. **NO (Cancel Update)** kończy polecenie bez zmian. Jeśli świat działa, nowa wersja poczeka. Zapisz grę, zatrzymaj świat i ponownie wpisz `update`.
+
+**Kontenery utworzone przed 1.1.3** wymagają jednorazowego dodania polecenia, nawet po aktualizacji aplikacji z panelu. W konsoli kontenera jako root wykonaj
+
+```bash
+bash -c "$(curl -fsSL https://github.com/Kozik248/Kostki-Server/releases/latest/download/install.sh)" -- --enable-update
+```
+
+Ta opcja sprawdza podpis instalatora kluczem z kontenera i dodaje tylko polecenie konsolowe. Następnie wpisz `update`. Jeśli inny program zajmuje nazwę `update`, pozostaje bez zmian. Użyj wtedy `kostki-update`. W środowisku bez `whiptail` dostępne jest menu tekstowe.
 
 **Aktualizacja z 1.0.0** — w dotychczasowym panelu wybierz Aktualizacje → Sprawdź i zainstaluj. Dotychczasowa domena i adres Nginxa zostają zachowane. Dostęp lokalny wymaga dopuszczenia zaufanych urządzeń do portu 8080 na zaporze.
 
