@@ -4,20 +4,20 @@
 {
 set -euo pipefail
 umask 077
-version=1.1.1
+version=1.1.2
 base="https://github.com/Kozik248/Kostki-Server/releases/download/v$version"
 case "${1:-}" in
   --check) ;;
   '') [[ $EUID == 0 && -d /etc/pve ]] && command -v pct >/dev/null || {
-          echo "Uruchom jako root na hoście Proxmox VE." >&2
+          echo "Run as root on a Proxmox VE host." >&2
           exit 1
       } ;;
-  *) echo "Użycie: bash install.sh [--check]" >&2; exit 2 ;;
+  *) echo "Usage: bash install.sh [--check]" >&2; exit 2 ;;
 esac
 for tool in curl ssh-keygen sha256sum tar; do
-    command -v "$tool" >/dev/null || { echo "Brak $tool" >&2; exit 1; }
+    command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
-printf 'Kostki Server %s  |  Pobieranie i sprawdzanie podpisu…\n' "$version"
+printf '  ⏳  Downloading and verifying Kostki Server %s...\n' "$version"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"

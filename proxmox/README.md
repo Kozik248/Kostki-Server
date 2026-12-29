@@ -52,12 +52,16 @@ Porównaj sumę z zaufaną lokalną kopią. Opcja `--check` sprawdza zawartość
 
 ### Kreator instalacji
 
-W oknach używaj strzałek, klawisza Tab i Enter. Esc lub **Anuluj** przerywa instalację. W małej konsoli lub bez programu `whiptail` kreator przechodzi w tryb tekstowy. Enter przyjmuje proponowaną wartość.
+Układ menu i komunikatów pochodzi z [Community Scripts](https://github.com/community-scripts/core/tree/main/ui). Kostki Server to niezależny instalator. Nie pobiera kodu Community Scripts podczas instalacji.
 
-- **Domyślny** dobiera wolny numer CT i aktywne magazyny. Preferuje `local-lvm` na dysk i `local` na szablony. Ustawia 4 vCPU, 8192 MiB RAM, 20 GiB dysku, 512 MiB swap i DHCP na `vmbr0`. Zarezerwuj adres w DHCP.
-- **Zaawansowany** pozwala ustawić numer CT, CPU, RAM, dysk (np. 10 GiB), magazyny i most. Możesz wybrać DHCP lub prywatny adres IPv4 z maską i bramą.
+Używaj strzałek, Tab i Enter. **Next** przechodzi dalej, **Back** cofa, a Esc i **Exit Script** przerywają instalację. Okna wymagają programu `whiptail` i terminala o rozmiarze co najmniej 64 × 22. W trybie tekstowym użyj `b` lub `q`.
 
-Sprawdź podsumowanie i wybierz **Instaluj** (w trybie tekstowym `t`). Dopiero wtedy zacznie się przygotowanie szablonu. Siedem etapów pokazuje postęp aż do sprawdzenia usług. Jeśli instalacja przerwie się po utworzeniu kontenera, pozostanie on na hoście.
+- **Default Install** dobiera wolny numer CT i aktywne magazyny. Preferuje `local-lvm` na dysk i `local` na szablony. Ustawia 4 vCPU, 8192 MiB RAM, 20 GiB dysku, 512 MiB swap i DHCP na `vmbr0`. Zarezerwuj adres w DHCP.
+- **Advanced Install** pozwala zmienić numer CT, dysk, CPU, RAM, magazyny i most. Możesz wybrać DHCP lub prywatny adres IPv4 z maską i bramą.
+- **User Defaults** wczytuje własne zasoby i most, dobiera wolny numer i magazyny oraz korzysta z DHCP.
+- **Settings** pozwala zapisać ustawienia Kostek do `~/.kostki-server.defaults` na hoście lub włączyć **Verbose Mode** na czas bieżącej instalacji.
+
+Sprawdź podsumowanie i wybierz **Create LXC** (w trybie tekstowym `y`). Dopiero wtedy zacznie się przygotowanie szablonu. Żółty wskaźnik oznacza pracę w toku, zielone znaki potwierdzają ukończenie etapów. W razie przerwania instalacji utworzony kontener pozostaje na hoście.
 
 **Zapisz wygenerowane hasło administratora** i adres panelu z końca instalacji. Katalog i panel uruchamiają się od razu. Świat początkowo jest zatrzymany.
 

@@ -140,7 +140,8 @@ class DashboardTests(unittest.TestCase):
         script = (folder / "install.sh").read_text(encoding="utf-8")
         self.assertNotIn("$proxy", script)
         self.assertNotIn("$domain", script)
-        self.assertIn("Panel LAN: http://%s:8080", script)
+        self.assertIn("Access it using the following URL:", script)
+        self.assertIn("http://%s:8080", script)
         self.assertIn(":8080/health", script)
 
     def test_isolated_lists(self):
