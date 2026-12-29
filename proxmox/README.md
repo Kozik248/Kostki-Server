@@ -26,7 +26,7 @@ Podstaw własne wartości. Jeśli używasz Docker lub NAT, sprawdź źródło po
 Jako root w konsoli hosta Proxmox VE wykonaj
 
 ```bash
-(s=$(curl -qfsSL https://github.com/Kozik248/Kostki-Server/releases/latest/download/install.sh) && bash -c "$s")
+bash -c "$(curl -fsSL https://github.com/Kozik248/Kostki-Server/releases/latest/download/install.sh)"
 ```
 
 GitHub wybiera najnowsze stabilne wydanie. Pobrany skrypt weryfikuje podpis instalatora z tego samego wydania, więc publikacja nowej wersji w trakcie pobierania nie miesza paczek. [Wariant bez instalacji i wersja z dodatkową kontrolą sumy skryptu](../README.md#instalacja-na-proxmox-ve) są w głównej instrukcji. Po sprawdzeniu podpisu przejdź do pytań kreatora poniżej.
@@ -50,12 +50,16 @@ sha256sum -c kostki-install.sha256 && bash ./kostki-install.run --check && bash 
 
 Porównaj sumę z zaufaną lokalną kopią. Opcja `--check` sprawdza zawartość bez tworzenia kontenera. Lokalna paczka startowa zawiera narzędzia serwera bez gry. Suma pomaga wykryć uszkodzenia podczas kopiowania. Nie poświadcza tożsamości wydawcy.
 
-### Pytania kreatora
+### Kreator instalacji
 
-1. Wybierz wolny numer CT, magazyn kontenera i magazyn szablonów. Ustaw most, np. `vmbr0`.
-2. Standard to **4 vCPU, 8192 MiB RAM, 20 GiB dysku** oraz 512 MiB swap. To zasoby kontenera z grą. Opcja 2 pozwala zmienić zasoby, np. ustawić 10 GiB. Przy mniejszym dysku pilnuj wolnego miejsca na wydania i zapisy.
-3. Wybierz DHCP z rezerwacją lub wpisz wolny adres z maską i bramę. Sprawdź podsumowanie i zatwierdź przez `t`.
-4. **Zapisz wygenerowane hasło administratora** i adres CT z końca instalacji. Katalog i panel uruchamiają się od razu. Świat początkowo jest zatrzymany.
+W oknach używaj strzałek, klawisza Tab i Enter. Esc lub **Anuluj** przerywa instalację. W małej konsoli lub bez programu `whiptail` kreator przechodzi w tryb tekstowy. Enter przyjmuje proponowaną wartość.
+
+- **Domyślny** dobiera wolny numer CT i aktywne magazyny. Preferuje `local-lvm` na dysk i `local` na szablony. Ustawia 4 vCPU, 8192 MiB RAM, 20 GiB dysku, 512 MiB swap i DHCP na `vmbr0`. Zarezerwuj adres w DHCP.
+- **Zaawansowany** pozwala ustawić numer CT, CPU, RAM, dysk (np. 10 GiB), magazyny i most. Możesz wybrać DHCP lub prywatny adres IPv4 z maską i bramą.
+
+Sprawdź podsumowanie i wybierz **Instaluj** (w trybie tekstowym `t`). Dopiero wtedy zacznie się przygotowanie szablonu. Siedem etapów pokazuje postęp aż do sprawdzenia usług. Jeśli instalacja przerwie się po utworzeniu kontenera, pozostanie on na hoście.
+
+**Zapisz wygenerowane hasło administratora** i adres panelu z końca instalacji. Katalog i panel uruchamiają się od razu. Świat początkowo jest zatrzymany.
 
 Jeżeli masz już osobny, czysty Debian 13 amd64 z systemd, możesz uruchomić tam ten sam plik. Po potwierdzeniu zainstaluje usługi bez tworzenia kolejnego CT. Nie uruchamiaj samodzielnie źródłowego `install.sh` bez paczki.
 

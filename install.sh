@@ -1,8 +1,10 @@
 #!/bin/bash
 # Kostki Server. Verify this file against the SHA-256 printed in the release instructions.
+# Parse the complete block before running a download via bash -c.
+{
 set -euo pipefail
 umask 077
-version=1.1.0
+version=1.1.1
 base="https://github.com/Kozik248/Kostki-Server/releases/download/v$version"
 case "${1:-}" in
   --check) ;;
@@ -15,6 +17,7 @@ esac
 for tool in curl ssh-keygen sha256sum tar; do
     command -v "$tool" >/dev/null || { echo "Brak $tool" >&2; exit 1; }
 done
+printf 'Kostki Server %s  |  Pobieranie i sprawdzanie podpisu…\n' "$version"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
@@ -27,3 +30,4 @@ bash ./kostki-install.run --check
 if [[ ${1:-} != --check ]]; then
     bash ./kostki-install.run
 fi
+}

@@ -9,27 +9,29 @@ Katalog gier LAN i HTTPS, panel administracyjny oraz instalator dla Proxmox VE. 
 Wklej w konsoli **hosta Proxmox VE** jako root. Ta sama komenda pobiera [najnowsze stabilne wydanie](https://github.com/Kozik248/Kostki-Server/releases/latest).
 
 ```bash
-(s=$(curl -qfsSL https://github.com/Kozik248/Kostki-Server/releases/latest/download/install.sh) && bash -c "$s")
+bash -c "$(curl -fsSL https://github.com/Kozik248/Kostki-Server/releases/latest/download/install.sh)"
 ```
 
-Skrypt startowy pobierasz przez HTTPS z GitHub Releases. Po zakończonym pobieraniu Bash uruchamia skrypt, który sprawdza podpis Ed25519 instalatora i integralność paczki. Potrzebujesz curl, ssh-keygen oraz dostępu do GitHuba i repozytoriów Debiana. Po zatwierdzeniu ustawień kreator tworzy nieuprzywilejowany kontener Debian 13 amd64. Domyślne zasoby to 4 vCPU, 8 GiB RAM i 20 GiB dysku. Zapisz hasło wyświetlone na końcu.
+Skrypt startowy pobierasz przez HTTPS z GitHub Releases. Skrypt sprawdza podpis Ed25519 instalatora i integralność paczki. Potrzebujesz curl, ssh-keygen oraz dostępu do GitHuba i repozytoriów Debiana.
+
+Wybierz **Domyślny** lub **Zaawansowany**. Strzałki zmieniają wybór, Tab przełącza przyciski, a Enter zatwierdza. Po zatwierdzeniu podsumowania kreator tworzy nieuprzywilejowany kontener Debian 13 amd64. Domyślne zasoby to 4 vCPU, 8 GiB RAM i 20 GiB dysku. Zapisz hasło wyświetlone na końcu.
 
 <details>
 <summary>Sprawdzenie najnowszego wydania bez tworzenia kontenera</summary>
 
 ```bash
-(s=$(curl -qfsSL https://github.com/Kozik248/Kostki-Server/releases/latest/download/install.sh) && bash -c "$s" -- --check)
+bash -c "$(curl -fsSL https://github.com/Kozik248/Kostki-Server/releases/latest/download/install.sh)" -- --check
 ```
 
 </details>
 
 <details>
-<summary>Instalacja konkretnej wersji 1.1.0 z dodatkową kontrolą SHA-256 skryptu startowego</summary>
+<summary>Instalacja konkretnej wersji 1.1.1 z dodatkową kontrolą SHA-256 skryptu startowego</summary>
 
-Krótka komenda ufa skryptowi startowemu pobranemu z GitHuba. Poniższa komenda przed uruchomieniem sprawdza także jego sumę, przypisaną do wersji 1.1.0. Nie wybiera kolejnych wydań.
+Krótka komenda ufa skryptowi startowemu pobranemu z GitHuba. Poniższa komenda przed uruchomieniem sprawdza także jego sumę, przypisaną do wersji 1.1.1. Nie wybiera kolejnych wydań.
 
 ```bash
-(set -e; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -qfsSL --proto '=https' --proto-redir '=https' https://github.com/Kozik248/Kostki-Server/releases/download/v1.1.0/install.sh -o "$f"; echo "a419ba0e86c6cfef0fa89ce14ed25c51fad418cded583f05c0d6e1a247ed1d2a  $f" | sha256sum -c -; bash "$f")
+(set -e; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -qfsSL --proto '=https' --proto-redir '=https' https://github.com/Kozik248/Kostki-Server/releases/download/v1.1.1/install.sh -o "$f"; echo "34561444b4286a227b47f9f6003db12a7d8901d1da2e52abedde7e40c3e8ba77  $f" | sha256sum -c -; bash "$f")
 ```
 
 </details>
