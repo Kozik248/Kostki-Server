@@ -6,13 +6,33 @@ Katalog gier LAN i HTTPS, panel administracyjny oraz instalator dla Proxmox VE. 
 
 ## Instalacja na Proxmox VE
 
-Wklej tę jedną komendę do konsoli **hosta Proxmox VE** jako root. Potrzebujesz narzędzi curl i ssh-keygen, dostępu do GitHuba oraz repozytoriów Debiana. Do instalacji wystarczy sieć lokalna i dostęp do internetu. Domenę oraz adres Nginxa możesz podać później.
+Wklej w konsoli **hosta Proxmox VE** jako root. Ta sama komenda pobiera [najnowsze stabilne wydanie](https://github.com/Kozik248/Kostki-Server/releases/latest).
+
+```bash
+(s=$(curl -qfsSL https://github.com/Kozik248/Kostki-Server/releases/latest/download/install.sh) && bash -c "$s")
+```
+
+Skrypt startowy pobierasz przez HTTPS z GitHub Releases. Po zakończonym pobieraniu Bash uruchamia skrypt, który sprawdza podpis Ed25519 instalatora i integralność paczki. Potrzebujesz curl, ssh-keygen oraz dostępu do GitHuba i repozytoriów Debiana. Po zatwierdzeniu ustawień kreator tworzy nieuprzywilejowany kontener Debian 13 amd64. Domyślne zasoby to 4 vCPU, 8 GiB RAM i 20 GiB dysku. Zapisz hasło wyświetlone na końcu.
+
+<details>
+<summary>Sprawdzenie najnowszego wydania bez tworzenia kontenera</summary>
+
+```bash
+(s=$(curl -qfsSL https://github.com/Kozik248/Kostki-Server/releases/latest/download/install.sh) && bash -c "$s" -- --check)
+```
+
+</details>
+
+<details>
+<summary>Instalacja konkretnej wersji 1.1.0 z dodatkową kontrolą SHA-256 skryptu startowego</summary>
+
+Krótka komenda ufa skryptowi startowemu pobranemu z GitHuba. Poniższa komenda przed uruchomieniem sprawdza także jego sumę, przypisaną do wersji 1.1.0. Nie wybiera kolejnych wydań.
 
 ```bash
 (set -e; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -qfsSL --proto '=https' --proto-redir '=https' https://github.com/Kozik248/Kostki-Server/releases/download/v1.1.0/install.sh -o "$f"; echo "a419ba0e86c6cfef0fa89ce14ed25c51fad418cded583f05c0d6e1a247ed1d2a  $f" | sha256sum -c -; bash "$f")
 ```
 
-Polecenie sprawdza sumę SHA-256 skryptu dla wersji 1.1.0. Skrypt weryfikuje podpis Ed25519 instalatora i integralność paczki. Po zatwierdzeniu ustawień kreator tworzy nieuprzywilejowany kontener Debian 13 amd64. Domyślne zasoby to 4 vCPU, 8 GiB RAM i 20 GiB dysku. Zapisz hasło wyświetlone na końcu.
+</details>
 
 **Pierwsze logowanie** — otwórz `http://IP_KONTENERA:8080` z innego urządzenia w zaufanej sieci. Połączenie HTTP nie jest szyfrowane. Nie przekierowuj portu 8080 w routerze. W zakładce **Sieć** możesz włączyć dostęp przez własną domenę HTTPS i podać prywatny IPv4 Nginxa. Lokalny adres pozostaje dostępny. Instalator nie konfiguruje Nginxa ani tunelu.
 

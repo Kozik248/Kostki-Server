@@ -23,7 +23,13 @@ Podstaw własne wartości. Jeśli używasz Docker lub NAT, sprawdź źródło po
 
 ## 2. Uruchom instalator
 
-**Zalecane** — skorzystaj z [jednej komendy dla podpisanego wydania](../README.md#instalacja-na-proxmox-ve). Po sprawdzeniu podpisu przejdź do pytań kreatora poniżej. Opcja `--check` skryptu głównego pobiera i sprawdza wydanie bez instalacji.
+Jako root w konsoli hosta Proxmox VE wykonaj
+
+```bash
+(s=$(curl -qfsSL https://github.com/Kozik248/Kostki-Server/releases/latest/download/install.sh) && bash -c "$s")
+```
+
+GitHub wybiera najnowsze stabilne wydanie. Pobrany skrypt weryfikuje podpis instalatora z tego samego wydania, więc publikacja nowej wersji w trakcie pobierania nie miesza paczek. [Wariant bez instalacji i wersja z dodatkową kontrolą sumy skryptu](../README.md#instalacja-na-proxmox-ve) są w głównej instrukcji. Po sprawdzeniu podpisu przejdź do pytań kreatora poniżej.
 
 ### Alternatywa dla własnego wydania lokalnego
 
@@ -133,7 +139,7 @@ pct push 123 /root/kostki-release.pub /root/kostki-release.pub
 pct exec 123 -- kostki-admin trust /root/kostki-release.pub
 ```
 
-3. Do następnego wydania zwiększ numer w `proxmox/VERSION` i w głównym `install.sh`, np. do `1.1.1`. Sprawdź, czy klucz w skrypcie odpowiada kluczowi wydawcy. Zaktualizuj adres i sumę SHA-256 skryptu w README. Użyj Python 3.11+ i OpenSSH z obsługą podpisów.
+3. Do następnego wydania zwiększ numer w `proxmox/VERSION` i w głównym `install.sh`, np. do `1.1.1`. Sprawdź, czy klucz w skrypcie odpowiada kluczowi wydawcy. Zachowaj nazwę pliku `install.sh` w każdym wydaniu. Krótka komenda w README jest stała. Adres i sumę SHA-256 zmieniaj tylko wtedy, gdy chcesz odświeżyć przykład przypisany do konkretnej wersji. Użyj Python 3.11+ i OpenSSH z obsługą podpisów.
 
 ```powershell
 python -B proxmox/build.py --sign-key "$HOME\.ssh\kostki-release"
