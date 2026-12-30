@@ -64,3 +64,16 @@ pre{background:#071019;padding:15px;white-space:pre-wrap;overflow-wrap:anywhere;
   .release-tools .actions{width:100%}
   .release-tools button{flex:auto}
 }
+
+#updateProgress{--accent:var(--mint);margin:18px 0 0;border-left:3px solid var(--accent);padding:16px 21px}
+#updateProgress.problem{--accent:#ffac9e}
+#updatePercent{color:var(--accent);font:600 19px ui-monospace,monospace}
+#updateStep{margin-top:7px;color:var(--text)}
+#updateBar{width:100%;height:10px;margin-top:12px;display:block;accent-color:var(--accent);border:0;background:#081420}
+#updateBar[hidden]{display:none}
+#updateBar[value]{appearance:none}
+#updateBar::-webkit-progress-bar{background:#081420}
+#updateBar::-webkit-progress-value{background:var(--accent);transition:width .35s ease}
+#updateBar::-moz-progress-bar{background:var(--accent)}
+@media(prefers-reduced-motion:reduce){#updateBar::-webkit-progress-value{transition:none}}
+@media(max-width:600px){#updateProgress{padding:14px}#updateTitle{font-size:16px}#updatePercent{font-size:16px}}

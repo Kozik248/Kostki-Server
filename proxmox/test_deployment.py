@@ -59,6 +59,56 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(self.form("/logout").status_code, 200)
         self.assertEqual(self.request("/status").status_code, 401)
 
+    def test_progress_across_panel_restart(self):
+        self.assertEqual(self.request("/update-progress").status_code, 401)
+        self.assertEqual(self.form("/login", password="test").status_code, 200)
+        self.assertNotEqual(panel.session_key(True), panel.session_key(False))
+        # Keep the browser cookie jar and restart the panel.
+        self.web.application = panel.create_app()
+        self.assertEqual(self.request("/release").status_code, 200)
+        (panel.ETC / "password").write_text(generate_password_hash("changed"))
+        self.web.application = panel.create_app()
+        self.assertEqual(self.request("/update-progress").status_code, 401)
+
+    def test_progress_run_id_and_final_result(self):
+        self.assertEqual(self.form("/login", password="test").status_code, 200)
+        (panel.ETC / "signers").write_text("test")
+        service = dict(ActiveState="inactive")
+        with patch.object(panel, "PROGRESS", panel.ETC / "progress.json"), \
+                patch.object(updater, "STATUS", panel.ETC / "status"), \
+                patch.object(panel, "unit_state", return_value=service), \
+                patch.object(panel, "control", return_value="") as control:
+            def progress():
+                return self.request("/update-progress").json
+            self.assertEqual(progress()["phase"], "idle")
+            with patch.object(updater, "RUN_ID", "old"):
+                updater.record("Brak nowszego wydania.", 100, "current")
+            self.assertEqual(progress()["phase"], "current")
+            self.assertEqual(self.form("/control/update/start").json["previous"], "old")
+            service.update(ActiveState="activating", InvocationID=updater.RUN_ID)
+            self.assertIsNone(progress()["percent"])
+            self.assertEqual(self.form("/control/update/start").status_code, 409)
+            control.assert_called_once_with("update", "start")
+            updater.record("Restart usług", 78)
+            self.assertEqual(progress()["percent"], 78)
+            self.assertEqual(progress()["message"], "Restart usług")
+            updater.record("Zainstalowano 1.4.0", 100, "done")
+            self.assertEqual(progress()["percent"], 99)
+            service.update(ActiveState="inactive")
+            self.assertEqual(progress()["phase"], "done")
+            self.assertEqual(progress()["percent"], 100)
+            self.assertIn("Zainstalowano 1.4.0", updater.STATUS.read_text(encoding="utf-8"))
+            service.update(ActiveState="activating")
+            updater.record("Wycofuję zmiany", None, "rollback")
+            self.assertEqual(progress()["phase"], "rollback")
+            service.update(ActiveState="failed")
+            self.assertEqual(progress()["phase"], "failed")
+            self.assertIsNone(progress()["percent"])
+            service.update(ActiveState="inactive")
+            self.assertEqual(progress()["phase"], "failed")
+            service.clear()
+            self.assertEqual(self.request("/update-progress").status_code, 503)
+
     def test_release_metadata_only(self):
         self.assertEqual(self.request("/release").status_code, 401)
         self.assertEqual(self.form("/login", password="test").status_code, 200)

@@ -20,6 +20,11 @@
 <div class="intro"><div><div class="kicker" id="host">ŁĄCZENIE</div><h1>Przegląd serwera</h1>
 <div class="server-release"><span>Kostki Server v{{ version }}</span><button id="releaseShortcut" title="Przejdź do aktualizacji">Sprawdzanie…</button></div></div><button id="refresh">↻ Odśwież</button></div>
 <div class="stats"><article><small>Aktywne gry</small><strong id="count">—</strong></article><article><small>Gracze online</small><strong id="players">—</strong></article><article><small>Pamięć usług</small><strong id="ram">—</strong></article><article><small>Wolny dysk</small><strong id="disk">—</strong></article></div>
+<section id="updateProgress" hidden>
+<div class="row"><h2 id="updateTitle">Aktualizacja serwera</h2><strong id="updatePercent"></strong></div>
+<progress id="updateBar" max="100" aria-labelledby="updateTitle" aria-describedby="updateStep"></progress>
+<p role="status" id="updateStep"></p>
+</section>
 <nav><button data-tab="overview" class="selected">Usługi i gry</button><button data-tab="settings">Ustawienia świata</button><button data-tab="access">Sieć</button><button data-tab="updates">Aktualizacje<span id="updateDot" hidden></span></button><button data-tab="logs">Dziennik</button></nav>
 <div id="overview">
 <div class="services">

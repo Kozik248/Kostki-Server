@@ -26,12 +26,12 @@ bash -c "$(curl -fsSL https://github.com/Kozik248/Kostki-Server/releases/latest/
 </details>
 
 <details>
-<summary>Instalacja konkretnej wersji 1.3.0 z dodatkową kontrolą SHA-256 skryptu startowego</summary>
+<summary>Instalacja konkretnej wersji 1.4.0 z dodatkową kontrolą SHA-256 skryptu startowego</summary>
 
-Krótka komenda ufa skryptowi startowemu pobranemu z GitHuba. Poniższa komenda przed uruchomieniem sprawdza także jego sumę, przypisaną do wersji 1.3.0. Nie wybiera kolejnych wydań.
+Krótka komenda ufa skryptowi startowemu pobranemu z GitHuba. Poniższa komenda przed uruchomieniem sprawdza także jego sumę, przypisaną do wersji 1.4.0. Nie wybiera kolejnych wydań.
 
 ```bash
-(set -e; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -qfsSL --proto '=https' --proto-redir '=https' https://github.com/Kozik248/Kostki-Server/releases/download/v1.3.0/install.sh -o "$f"; echo "ff63f14fd9bcc04fd70e9c1b447c85f30426caa3d3c43615b8ca336bdafc2b22  $f" | sha256sum -c -; bash "$f")
+(set -e; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -qfsSL --proto '=https' --proto-redir '=https' https://github.com/Kozik248/Kostki-Server/releases/download/v1.4.0/install.sh -o "$f"; echo "b28b27ea65da36f8152da26d9ce5ab284ff58e6196a0495338b5ce2959151b56  $f" | sha256sum -c -; bash "$f")
 ```
 
 </details>
@@ -43,6 +43,10 @@ Krótka komenda ufa skryptowi startowemu pobranemu z GitHuba. Poniższa komenda 
 Po zalogowaniu kliknij status obok numeru wersji w przeglądzie serwera. W zakładce **Aktualizacje** zobaczysz najnowszą stabilną wersję, listę zmian i czas sprawdzenia. Przycisk **Sprawdź teraz** pobiera informacje o wydaniu bez instalacji. Wybierz **Zainstaluj** i potwierdź, aby rozpocząć aktualizację.
 
 Otwarty panel odświeża informacje co 15 minut. Ręczne odczyty w ciągu 30 sekund korzystają z wyniku ostatniej próby. Panel sprawdza podpis wydawcy przed pokazaniem zmian. Dane o dostępności są niezależne od ostatniej próby instalacji i harmonogramu.
+
+Od wersji 1.4.0 panel pokazuje postęp instalacji i nazwę bieżącego etapu. Procent oznacza etap całej operacji, nie liczbę pobranych bajtów. Przy restarcie połączenie może się na chwilę przerwać. Po zakończeniu panel odświeży się i wróci do otwartej zakładki, o ile sesja jest ważna. Po błędzie sprawdź **Dziennik → Aktualizacje**.
+
+Przy przejściu ze starszej wersji na 1.4.0 działa jeszcze poprzedni panel. Zaloguj się ponownie po tej aktualizacji. Pasek będzie widoczny przy kolejnych instalacjach.
 
 ## Aktualizacja w konsoli kontenera
 

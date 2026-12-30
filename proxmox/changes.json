@@ -1,8 +1,8 @@
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "changes": [
-    "Wersję serwera i informację o nowym wydaniu widać od razu po zalogowaniu.",
-    "Zakładka Aktualizacje pokazuje dostępną wersję i listę zmian potwierdzoną podpisem wydawcy.",
-    "Możesz sprawdzić dostępność aktualizacji bez instalowania jej i przerywania pracy serwera."
+    "Podczas instalacji panel pokazuje pasek postępu oraz bieżący etap aktualizacji serwera.",
+    "Po restarcie usług panel sam ponawia połączenie, odświeża widok i wraca do otwartej zakładki, jeśli sesja jest nadal ważna.",
+    "Panel informuje o wycofywaniu zmian i błędach instalacji."
   ]
 }

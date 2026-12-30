@@ -25,7 +25,27 @@ FILES = ("VERSION", "master.py", "world.py", "panel.py", "catalog.py", "template
 ARCHIVE = "kostki-server.tar.gz"
 
 
-def record(message):
+RUN_ID = os.environ.get("INVOCATION_ID") or secrets.token_hex(16)
+
+
+def record(message, percent, phase="running"):
+    # Keep the text file for the console client. Progress must never prevent recovery.
+    try:
+        path = STATUS.with_name("progress.json")
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(dict(id=RUN_ID, message=message, percent=percent, phase=phase)),
+                       encoding="utf-8")
+        tmp.chmod(0o644)
+        tmp.replace(path)
+    except OSError as exc:
+        print(exc, file=sys.stderr)
+    try:
+        write_status(message)
+    except OSError as exc:
+        print(exc, file=sys.stderr)
+
+
+def write_status(message):
     print(message, flush=True)
     tmp = STATUS.with_suffix(".new")
     tmp.write_text(datetime.now().strftime("%Y-%m-%d %H:%M  ") + message, encoding="utf-8")
@@ -286,12 +306,12 @@ def world_service(action):
 def save_and_stop():
     pid = world_pid()
     token = secrets.token_hex(16)
-    record("Zapisuję świat przed aktualizacją…")
+    record("Zapisuję świat przed aktualizacją…", 52)
     try:
         game_command("save", pid, token)
         if world_pid() != pid or state("world") != "active":
             raise RuntimeError("Proces świata zmienił się podczas zapisu.")
-        record("Zapis potwierdzony. Zatrzymuję świat…")
+        record("Zapis potwierdzony. Zatrzymuję świat…", 60)
         world_service("stop")
         if state("world") != "inactive":
             raise RuntimeError("Nie udało się zatrzymać świata.")
@@ -299,12 +319,11 @@ def save_and_stop():
         game_command("release", pid, token)
 
 
-def start_saved_world():
-    # A full status volume must not prevent recovery of a stopped world.
-    try:
-        record("Uruchamiam świat z zapisu…")
-    except OSError as exc:
-        print(exc, file=sys.stderr)
+def start_saved_world(recovery=False):
+    if recovery:
+        record("Wznawiam świat po wycofaniu zmian…", None, "rollback")
+    else:
+        record("Uruchamiam świat z zapisu…", 94)
     game_command("before-start")
     world_service("start")
     deadline = time.monotonic() + 60
@@ -339,17 +358,21 @@ def deploy(stage, dest, previous, tools=None):
             save_and_stop()
         elif state("world") not in ("inactive", "failed"):
             raise RuntimeError("Świat został włączony podczas aktualizacji.")
+        record("Instaluję narzędzia i przełączam wersję serwera…", 68)
         if tools:
             tools.apply()
         switch(dest)
         switched = True
+        record("Uruchamiam ponownie panel i aktywne usługi…", 78)
         restart(units)
+        record("Sprawdzam działanie usług po restarcie…", 86)
         if not healthy(units):
             raise RuntimeError("Usługi nie przeszły testów")
         if running:
             started = True
             start_saved_world()
     except Exception:
+        record("Wycofuję zmiany po błędzie aktualizacji…", None, "rollback")
         try:
             if switched:
                 try:
@@ -368,7 +391,7 @@ def deploy(stage, dest, previous, tools=None):
             if CURRENT.resolve() == previous:
                 try:
                     if running and state("world") in ("inactive", "failed"):
-                        start_saved_world()
+                        start_saved_world(recovery=True)
                 finally:
                     dest.rename(stage / "rejected")
         raise
@@ -376,32 +399,41 @@ def deploy(stage, dest, previous, tools=None):
 
 
 def main():
+    record("Przygotowuję aktualizację…", 2)
     if not SIGNERS.is_file():
         raise ValueError("Brak klucza wydawcy")
     previous = CURRENT.resolve(strict=True)
     with tempfile.TemporaryDirectory(dir=RELEASES) as folder:
         stage = Path(folder)
-        record("Sprawdzam podpis wydania…")
+        record("Pobieram informacje o wydaniu i podpis…", 6)
         manifest = stage / "kostki.json"
         fetch(manifest)
         fetch(stage / "kostki.json.sig")
+        record("Sprawdzam podpis wydawcy i numer wersji…", 12)
         info = verify(manifest, SIGNERS)
         number = info["version"]
         if version(number) <= version((previous / "VERSION").read_text().strip()):
-            return record("Brak nowszego wydania.")
+            return record("Brak nowszego wydania.", 100, "current")
         if shutil.disk_usage(stage).free < 128 * 1024**2:
             raise OSError("Wymagane 128 MiB wolnego miejsca")
-        record("Pobieram wersję " + number)
+        record("Pobieram serwer w wersji " + number + "…", 20)
         fetch(stage / ARCHIVE, 16 * 1024**2)
+        record("Sprawdzam sumę kontrolną i rozpakowuję serwer…", 31)
         unpack(stage / ARCHIVE, stage / "app", info)
+        record("Pobieram narzędzia administracyjne…", 38)
         fetch(stage / TOOLS_ARCHIVE, 16 * 1024**2)
+        record("Sprawdzam narzędzia i przygotowuję instalację…", 46)
         stage_tools(stage / TOOLS_ARCHIVE, stage / "tools", info)
         dest = RELEASES / number
         restored = deploy(stage, dest, previous, ToolChanges(stage))
-        record("Zainstalowano " + number + (". Świat wznowiony z zapisu." if restored else ""))
+        record("Porządkuję poprzednie wydania…", 98)
         for old in RELEASES.iterdir():
             if old not in (dest, previous) and re.fullmatch(r"\d+\.\d+\.\d+", old.name):
-                shutil.rmtree(old)
+                try:
+                    shutil.rmtree(old)
+                except OSError as exc:
+                    print(exc, file=sys.stderr)
+        record("Zainstalowano " + number + (". Świat wznowiony z zapisu." if restored else ""), 100, "done")
 
 
 if __name__ == "__main__":
@@ -417,5 +449,5 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        record("Błąd aktualizacji. Sprawdź dziennik. " + str(exc)[:240])
+        record("Błąd aktualizacji. Sprawdź dziennik. " + str(exc)[:240], None, "failed")
         sys.exit(1)

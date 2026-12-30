@@ -23,6 +23,7 @@ BASE = Path(__file__).resolve().parent
 GAME = Path("/opt/kostki/game")
 DATA = Path("/var/lib/kostki-panel")
 ETC = Path("/etc/kostki")
+PROGRESS = Path("/var/lib/kostki-updates/progress.json")
 UNITS = ("master", "world", "update")
 ACTIONS = ("start", "stop", "restart")
 LOCK = threading.Lock()
@@ -112,8 +113,37 @@ def run(*args):
 def unit_state(unit):
     result = run("systemctl", "show", "kostki-" + unit + ".service",
                  "-p", "ActiveState", "-p", "MemoryCurrent", "-p", "Result",
-                 "-p", "ActiveEnterTimestamp", "-p", "NRestarts")
+                 "-p", "ActiveEnterTimestamp", "-p", "NRestarts", "-p", "InvocationID")
     return dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+
+
+def update_progress(service):
+    # A oneshot service stays "activating" until the updater exits, even across panel restarts.
+    state = service.get("ActiveState")
+    if state not in ("activating", "active", "deactivating", "inactive", "failed"):
+        raise RuntimeError("Nie można odczytać stanu aktualizatora.")
+    running = state not in ("inactive", "failed")
+    try:
+        data = json.loads(PROGRESS.read_bytes())
+        if not isinstance(data, dict) or not isinstance(data.get("id"), str):
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    run_id = service.get("InvocationID") or data.get("id")
+    if running:
+        if not data or data["id"] != run_id:
+            return dict(id=run_id, phase="running", percent=None, message="Uruchamiam aktualizator…")
+        if data.get("phase") in ("running", "rollback"):
+            return data
+        return dict(id=run_id, phase="running",
+                    percent=99 if data.get("phase") in ("done", "current") else None,
+                    message="Czekam na zakończenie usługi…")
+    if state == "failed" and data.get("phase") == "failed":
+        return data
+    if state == "failed" or data.get("phase") in ("running", "rollback"):
+        return dict(id=run_id, phase="failed", percent=None,
+                    message="Aktualizacja przerwana. Sprawdź dziennik aktualizacji.")
+    return data or dict(id=None, phase="idle", percent=None, message="")
 
 
 def control(unit, action):
@@ -174,6 +204,10 @@ def snapshot():
     ip = (ETC / "ip").read_text().strip()
     network = network_config()
     services = {key: unit_state(key) for key in UNITS}
+    try:
+        progress = update_progress(services["update"])
+    except RuntimeError:
+        progress = None
     games = []
     unavailable = []
     sources = {"LAN": f"http://{ip}:8787/v1/games", "HTTPS": "http://127.0.0.1:8788/v1/games"}
@@ -184,7 +218,8 @@ def snapshot():
         except (ValueError, KeyError, OSError, TypeError):
             unavailable.append(kind)
     disk = shutil.disk_usage(DATA)
-    return dict(ip=ip, domain=network["domain"], services=services, games=games, unavailable=unavailable,
+    return dict(progress=progress, ip=ip, domain=network["domain"],
+                services=services, games=games, unavailable=unavailable,
                 proxy=network["proxy"], config=read_config(),
                 disk=[disk.used, disk.total], version=(BASE / "VERSION").read_text().strip(),
                 auto=(DATA / "auto").exists(), signed=(ETC / "signers").is_file(),
@@ -205,10 +240,24 @@ def gateway():
     return dispatch
 
 
+def session_key(lan):
+    # Keep valid sessions across restarts, separated by transport and password generation.
+    path = DATA / "session.key"
+    if not path.exists():
+        with tempfile.NamedTemporaryFile(dir=DATA, delete=False) as file:
+            file.write(secrets.token_bytes(32))
+        Path(file.name).replace(path)
+    secret = path.read_bytes()
+    if len(secret) != 32:
+        raise ValueError("Invalid panel session key")
+    context = b"lan:" if lan else b"https:"
+    return hmac.digest(secret, context + (ETC / "password").read_bytes(), "sha256")
+
+
 def create_app(lan=False):
     app = Flask(__name__)
     ip = (ETC / "ip").read_text().strip()
-    app.config.update(SECRET_KEY=secrets.token_bytes(32), SESSION_COOKIE_SECURE=not lan,
+    app.config.update(SECRET_KEY=session_key(lan), SESSION_COOKIE_SECURE=not lan,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
                       SESSION_COOKIE_NAME="kostki-lan" if lan else "__Host-kostki", PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
                       MAX_CONTENT_LENGTH=8192)
@@ -313,6 +362,13 @@ def create_app(lan=False):
     def release():
         return jsonify(release_status(force=request.method == "POST"))
 
+    @app.get("/update-progress")
+    def progress():
+        try:
+            return jsonify(update_progress(unit_state("update")))
+        except (RuntimeError, subprocess.TimeoutExpired):
+            return jsonify(error="Stan aktualizacji chwilowo niedostępny."), 503
+
     @app.get("/status")
     def status():
         return jsonify(snapshot())
@@ -322,15 +378,24 @@ def create_app(lan=False):
         with LOCK:
             if unit in ("master", "world") and action in ACTIONS and unit_state("update").get("ActiveState") == "activating":
                 return jsonify(error="Trwa aktualizacja. Poczekaj na jej zakończenie."), 409
-            if unit == "update" and action == "start" and not (ETC / "signers").is_file():
-                return jsonify(error="Dodaj klucz publiczny wydawcy w konsoli kontenera."), 409
+            previous = None
+            if unit == "update" and action == "start":
+                if not (ETC / "signers").is_file():
+                    return jsonify(error="Dodaj klucz publiczny wydawcy w konsoli kontenera."), 409
+                try:
+                    progress = update_progress(unit_state("update"))
+                except (RuntimeError, subprocess.TimeoutExpired):
+                    return jsonify(error="Nie można sprawdzić stanu aktualizacji."), 503
+                if progress["phase"] in ("running", "rollback"):
+                    return jsonify(error="Aktualizacja już trwa."), 409
+                previous = progress["id"]
             if unit == "world" and action in ("start", "restart") and not game_ready():
                 return jsonify(error="Brak eksportu gry dla Linux."), 409
             try:
                 output = control(unit, action)
             except (RuntimeError, subprocess.TimeoutExpired):
                 return jsonify(error="Polecenie nie powiodło się. Sprawdź dziennik."), 503
-        return jsonify(ok=True, output=output)
+        return jsonify(ok=True, output=output, previous=previous)
 
     @app.post("/network")
     def change_network():
