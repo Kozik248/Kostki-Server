@@ -8,6 +8,7 @@ import secrets
 import shutil
 import subprocess
 import threading
+import tempfile
 import time
 from collections import deque
 from datetime import timedelta
@@ -27,6 +28,81 @@ ACTIONS = ("start", "stop", "restart")
 LOCK = threading.Lock()
 FAILURES = deque(maxlen=12)
 HTTP = build_opener(ProxyHandler({}))
+
+
+RELEASE_URL = "https://github.com/Kozik248/Kostki-Server/releases/latest/download/"
+RELEASE_LOCK = threading.Lock()
+RELEASE_CACHE = {}
+CHECK_INTERVAL = 900
+
+
+def version_number(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}", value):
+        raise ValueError("Invalid version")
+    return tuple(map(int, value.split(".")))
+
+
+def read_release(signers):
+    # The unprivileged panel fetches metadata only, never the application archives.
+    with tempfile.TemporaryDirectory() as folder:
+        manifest = Path(folder) / "kostki.json"
+        signature = Path(folder) / "kostki.json.sig"
+        for path in (manifest, signature):
+            subprocess.run(["curl", "-q", "--proto", "=https", "--proto-redir", "=https",
+                            "-fsSL", "--max-filesize", "16384", "--connect-timeout", "4",
+                            "--max-time", "8", "-o", str(path), RELEASE_URL + path.name],
+                           check=True, timeout=10, capture_output=True)
+        raw = manifest.read_bytes()
+        subprocess.run(["ssh-keygen", "-Y", "verify", "-I", "kostki", "-n", "kostki-release",
+                        "-f", str(signers), "-s", str(signature)], input=raw,
+                       capture_output=True, timeout=5, check=True)
+    data = json.loads(raw)
+    if not isinstance(data, dict) or data.get("format") != 1:
+        raise ValueError("Invalid release metadata")
+    version_number(data["version"])
+    for key in ("sha256", "tools_sha256"):
+        if not re.fullmatch("[0-9a-f]{64}", data[key]):
+            raise ValueError("Missing package digest")
+    changes = data.get("changes", [])
+    if not isinstance(changes, list) or not all(isinstance(item, str) and item.strip() for item in changes):
+        raise ValueError("Invalid release notes")
+    return dict(latest=data["version"], changes=changes)
+
+
+def release_status(force=False):
+    installed = (BASE / "VERSION").read_text().strip()
+    signers = ETC / "signers"
+    result = dict(installed=installed, latest=None, changes=[], available=False, checked=None)
+    if not signers.is_file():
+        return dict(result, state="unsigned")
+    if not RELEASE_LOCK.acquire(blocking=False):
+        return dict(result, state="checking")
+    try:
+        try:
+            key = signers.read_bytes()
+            cached = RELEASE_CACHE.get("key") == key
+            age = time.monotonic() - RELEASE_CACHE.get("at", 0)
+            ttl = 30 if force or RELEASE_CACHE.get("failed") else CHECK_INTERVAL
+            if not cached or age >= ttl:
+                try:
+                    details = read_release(signers)
+                except subprocess.CalledProcessError as exc:
+                    details = dict(state="invalid" if exc.cmd[0] == "ssh-keygen" else "offline")
+                except (OSError, subprocess.TimeoutExpired):
+                    details = dict(state="offline")
+                except (ValueError, KeyError, TypeError):
+                    details = dict(state="invalid")
+                RELEASE_CACHE.update(key=key, details=details, at=time.monotonic(),
+                                     checked=int(time.time()), failed="state" in details)
+            result.update(RELEASE_CACHE["details"], checked=RELEASE_CACHE["checked"])
+            if result["latest"]:
+                result["available"] = version_number(result["latest"]) > version_number(installed)
+                result["state"] = "available" if result["available"] else "current"
+            return result
+        except OSError:
+            return dict(result, state="unsigned")
+    finally:
+        RELEASE_LOCK.release()
 
 
 def run(*args):
@@ -189,7 +265,7 @@ def create_app(lan=False):
             session.clear()
         session["host"] = request.host.lower()
         return render_template("index.html", lan=lan, csrf=session.setdefault("csrf", secrets.token_hex(24)),
-                               admin=session.get("admin", False))
+                               admin=session.get("admin", False), version=(BASE / "VERSION").read_text().strip())
 
     @app.route("/v1/games", methods=["GET", "POST"])
     @app.post("/v1/games/withdraw")
@@ -232,6 +308,10 @@ def create_app(lan=False):
     def logout():
         session.clear()
         return jsonify(ok=True)
+
+    @app.route("/release", methods=["GET", "POST"])
+    def release():
+        return jsonify(release_status(force=request.method == "POST"))
 
     @app.get("/status")
     def status():

@@ -44,6 +44,65 @@ async function call(url,body){
 const post=(path,form)=>call(path,form?new FormData(form):new URLSearchParams());
 const states={active:'Działa',failed:'Błąd',inactive:'Zatrzymany',activating:'Uruchamianie',deactivating:'Zatrzymywanie'};
 const size=n=> n>1073741824?(n/1073741824).toFixed(1)+' GB':Math.round(n/1048576)+' MB';
+let releasePending=false, updateRunning=false, releaseAvailable=false;
+function installState(){
+  const button=$('installRelease');
+  button.disabled=releasePending||updateRunning||!releaseAvailable;
+  button.hidden=!releaseAvailable&&!updateRunning;
+  button.textContent=updateRunning?'Instalowanie…':'Zainstaluj '+$('latestVersion').textContent;
+}
+function showRelease(data){
+  const next=data.latest?'v'+data.latest:'—';
+  const labels={available:'Dostępna aktualizacja',current:'Serwer aktualny',
+    offline:'Brak połączenia',invalid:'Błąd weryfikacji',unsigned:'Brak klucza wydawcy',checking:'Sprawdzanie…'};
+  const messages={
+    offline:'Nie udało się połączyć z GitHubem. Sprawdź połączenie serwera i spróbuj ponownie.',
+    invalid:'Nie udało się potwierdzić podpisu lub zawartości wydania. Instalacja jest zablokowana.',
+    unsigned:'Dodaj klucz publiczny wydawcy w konsoli kontenera, aby sprawdzać aktualizacje.'
+  };
+  releaseAvailable=data.state==='available';
+  $('releaseState').textContent=labels[data.state];
+  $('releaseState').className='badge '+(releaseAvailable?'available':data.state==='current'?'good':'');
+  $('version').textContent='v'+data.installed;
+  $('latestVersion').textContent=next;
+  $('latestVersion').classList.toggle('highlight',releaseAvailable);
+  $('releaseShortcut').textContent=releaseAvailable?'Dostępna '+next+' →':labels[data.state];
+  $('releaseShortcut').classList.toggle('available',releaseAvailable);
+  $('updateDot').hidden=!releaseAvailable;
+  $('releaseNotice').hidden=!messages[data.state];
+  $('releaseNotice').textContent=messages[data.state]||'';
+  $('checkedAt').textContent=data.checked?'Ostatnie sprawdzenie · '+new Date(data.checked*1000).toLocaleString('pl-PL',{dateStyle:'short',timeStyle:'short'}):'';
+  $('releaseNotes').hidden=!data.latest;
+  $('changesTitle').textContent='Zmiany w '+next;
+  $('releaseLink').href='https://github.com/Kozik248/Kostki-Server/releases/tag/'+next;
+  $('changesList').replaceChildren();
+  for(const entry of data.changes.length?data.changes:['Wydawca nie dodał opisu zmian.']){
+    const item=document.createElement('li');
+    item.textContent=entry;
+    $('changesList').append(item);
+  }
+  if(data.state==='checking')setTimeout(()=>checkRelease(),2200);
+}
+async function checkRelease(force=false){
+  if(releasePending||disconnected)return;
+  releasePending=true;
+  const button=$('checkRelease');
+  button.disabled=true;
+  button.textContent='Sprawdzanie…';
+  installState();
+  try{
+    const data=await (force?post('/release'):call('/release'));
+    if(data)showRelease(data);
+  }catch(e){
+    showRelease({installed:$('version').textContent.slice(1),changes:[],state:'offline'});
+    tell(e.message,true);
+  }finally{
+    releasePending=false;
+    button.disabled=false;
+    button.textContent='↻ Sprawdź teraz';
+    installState();
+  }
+}
 async function refresh(){
   if(polling||disconnected)return;
   polling=true;
@@ -62,10 +121,14 @@ async function refresh(){
       tag.className='badge '+(state==='active'?'good':state==='failed'?'bad':'');
       $('since-'+unit).textContent=unit==='world'&&!s.world_ready?'Brak plików gry':state==='active'?'Start  '+v.ActiveEnterTimestamp:'Ostatni wynik  '+(v.Result||'—');
     }
+    updateRunning=s.services.update.ActiveState==='activating';
+    $('worldWarning').hidden=s.services.world.ActiveState!=='active';
+    installState();
     for(const b of document.querySelectorAll('button[data-unit]')){
       if(b.dataset.action==='logs')continue;
       const u=b.dataset.unit,state=s.services[u].ActiveState;
-      b.disabled=u==='update'?(!s.signed||state==='activating'):(
+      if(u==='update')continue;
+      b.disabled=updateRunning||(
         (u==='world'&&!s.world_ready)||['activating','deactivating'].includes(state)||
         (b.dataset.action==='start'?state==='active':state!=='active'));
     }
@@ -130,7 +193,14 @@ for(const form of document.forms){
 if($('logout')){
   $('enableDomain').onchange=networkFields;
   $('logout').onclick=async()=>{await post('/logout');location.reload()};
-  $('refresh').onclick=refresh;
+  $('refresh').onclick=()=>{refresh();checkRelease(true)};
+  $('checkRelease').onclick=()=>checkRelease(true);
+  $('releaseShortcut').onclick=()=>{
+    const tab=document.querySelector('[data-tab="updates"]');
+    tab.click();
+    tab.scrollIntoView({block:'nearest',inline:'nearest'});
+    $('updates').scrollIntoView({block:'nearest'});
+  };
   for(const tab of document.querySelectorAll('[data-tab]')){
     tab.onclick=()=>{for(const t of document.querySelectorAll('[data-tab]')){
       t.classList.toggle('selected',t===tab);$(t.dataset.tab).hidden=t!==tab;
@@ -140,14 +210,25 @@ if($('logout')){
     btn.onclick=async()=>{
       const {unit,action}=btn.dataset;
       if(['stop','restart'].includes(action)&&!confirm(unit==='world'?'Gracze zostaną rozłączeni. Postęp od ostatniego autozapisu może zniknąć. Kontynuować?':'Lista będzie chwilowo niedostępna. Kontynuować?'))return;
+      if(unit==='update'&&action==='start'&&!confirm('Zainstalować najnowszą podpisaną wersję? Panel uruchomi się ponownie.'+($('worldWarning').hidden?'':' Gracze zostaną rozłączeni.')))return;
       btn.disabled=true;
       try{
         const result=await post('/control/'+unit+'/'+action);
         if(action==='logs')$('output').textContent=result.output||'Brak wpisów.';
-        else {tell('Przekazano polecenie do usługi.');setTimeout(refresh,1000)}
+        else {
+          if(unit==='update')updateRunning=true;
+          tell('Przekazano polecenie do usługi.');
+          setTimeout(refresh,1000);
+        }
       }catch(err){tell(err.message,true)}
-      finally{btn.disabled=false}
+      finally{
+        if(btn===$('installRelease'))installState();
+        else btn.disabled=false;
+      }
     };
   }
+  checkRelease();
+  setInterval(()=>{if(!document.hidden)checkRelease()},900000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkRelease()});
   refresh();setInterval(()=>{if(!document.hidden)refresh()},8000);
 }

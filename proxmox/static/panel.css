@@ -33,3 +33,34 @@ pre{background:#071019;padding:15px;white-space:pre-wrap;overflow-wrap:anywhere;
 #access>.addresses{margin-top:20px;padding:18px;background:#0b1825;border:1px solid var(--line)}
 #access .endpoint{margin-top:4px}#access form{margin-top:22px;border-top:1px solid var(--line)}
 #access .check{font-weight:600}#networkResult{color:var(--mint)}.notice{color:#ffd69e}
+
+.server-release{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px;color:var(--muted);font:13px ui-monospace,monospace}
+#releaseShortcut{border:0;padding:4px 9px;font:600 12px system-ui;background:#1a3040;color:#b9d1e4}
+#releaseShortcut.available,.badge.available{background:#44351d;color:#ffda8e}
+#releaseShortcut:hover{color:var(--mint)}
+#updateDot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#ffcf77;margin:0 0 2px 6px}
+#updateDot[hidden]{display:none}
+.release{border-top:2px solid #377f91}
+.versions{display:grid;grid-template-columns:1fr auto 1fr;gap:24px;align-items:center;padding:18px 22px;background:#0b1825;border:1px solid var(--line);margin:18px 0}
+.versions strong{font:600 26px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+.versions svg{color:#5e829e}
+.versions>div:last-child{text-align:right}
+.highlight,#releaseLink{color:var(--mint)}
+.release-tools,.release .row{flex-wrap:wrap}
+#releaseNotes,.last-install{margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}
+#changesTitle{margin:0;font-size:17px}
+#releaseLink{font-size:13px;text-underline-offset:4px}
+#changesList{padding-left:19px;margin:12px 0 0;color:#cfdeed;line-height:1.55;overflow-wrap:anywhere}
+#changesList li+li{margin-top:8px}
+#changesList li::marker{color:var(--mint)}
+#updateStatus{display:block;color:var(--text);margin-top:4px}
+@media(max-width:600px){
+  .versions{gap:7px;padding:12px}
+  .versions strong{font-size:19px}
+  .versions small{font-size:12px}
+  .versions svg{width:18px}
+  .server-release{gap:6px}
+  .intro{flex-wrap:wrap}
+  .release-tools .actions{width:100%}
+  .release-tools button{flex:auto}
+}

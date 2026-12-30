@@ -58,8 +58,16 @@ def build(out, key):
         for name, data in scripts.items():
             add(tar, name, data)
     manifest = out / "kostki.json"
-    manifest.write_bytes(json.dumps(dict(format=1, version=number, sha256=digest(archive),
-                                        tools_sha256=digest(tools))).encode("ascii"))
+    notes = json.loads((HERE / "changes.json").read_text(encoding="utf-8"))
+    changes = notes["changes"]
+    if (notes["version"] != number or not isinstance(changes, list) or not changes
+            or not all(isinstance(item, str) and item.strip() for item in changes)):
+        raise ValueError("Uzupełnij changes.json dla bieżącego wydania")
+    raw = json.dumps(dict(format=1, version=number, sha256=digest(archive),
+                          tools_sha256=digest(tools), changes=changes), ensure_ascii=False).encode("utf-8")
+    if len(raw) > 16384:
+        raise ValueError("Manifest wydania przekracza 16 KiB")
+    manifest.write_bytes(raw)
     (out / "kostki.json.sig").unlink(missing_ok=True)
     for stale in ("kostki-install.run.sig", "publisher.pub", "install.sh"):
         (out / stale).unlink(missing_ok=True)

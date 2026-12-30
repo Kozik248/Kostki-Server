@@ -143,6 +143,8 @@ Po pobraniu i weryfikacji nowszej wersji aktualizator prosi aktywną grę o zapi
 
 ## 6. Podpisane wydania z GitHub Releases
 
+Przed budową wydania wpisz jego numer i listę zmian po polsku w `proxmox/changes.json`. Numer musi odpowiadać `proxmox/VERSION` i wersji w `install.sh`. Lista trafia do podpisanego manifestu `kostki.json`. Panel odczytuje ją bez pobierania archiwów i bez uruchamiania usługi aktualizacji.
+
 Podpisany instalator z GitHub Releases zawiera klucz publiczny. Wystarczy włączyć aktualizacje w panelu. Poniższe kroki 1–2 dotyczą własnego klucza i lokalnej instalacji bez podpisu. Mechanizm pobiera cztery **publicznie dostępne** pliki z najnowszego stabilnego wydania `Kozik248/Kostki-Server`. Nie publikuje niczego samodzielnie. Archiwum aktualizacji obejmuje wyłącznie kod serwera.
 
 1. Na komputerze wydawcy w PowerShell utwórz oddzielny klucz, zabezpiecz go hasłem i zachowaj kopię poza projektem. Użyj nowej nazwy pliku, jeśli taki klucz już istnieje.

@@ -26,17 +26,23 @@ bash -c "$(curl -fsSL https://github.com/Kozik248/Kostki-Server/releases/latest/
 </details>
 
 <details>
-<summary>Instalacja konkretnej wersji 1.2.0 z dodatkową kontrolą SHA-256 skryptu startowego</summary>
+<summary>Instalacja konkretnej wersji 1.3.0 z dodatkową kontrolą SHA-256 skryptu startowego</summary>
 
-Krótka komenda ufa skryptowi startowemu pobranemu z GitHuba. Poniższa komenda przed uruchomieniem sprawdza także jego sumę, przypisaną do wersji 1.2.0. Nie wybiera kolejnych wydań.
+Krótka komenda ufa skryptowi startowemu pobranemu z GitHuba. Poniższa komenda przed uruchomieniem sprawdza także jego sumę, przypisaną do wersji 1.3.0. Nie wybiera kolejnych wydań.
 
 ```bash
-(set -e; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -qfsSL --proto '=https' --proto-redir '=https' https://github.com/Kozik248/Kostki-Server/releases/download/v1.2.0/install.sh -o "$f"; echo "9e0eb75cd6c256c7569044f60cbcf8eeae83819736845f7ea9043446dfc4c8bf  $f" | sha256sum -c -; bash "$f")
+(set -e; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -qfsSL --proto '=https' --proto-redir '=https' https://github.com/Kozik248/Kostki-Server/releases/download/v1.3.0/install.sh -o "$f"; echo "ff63f14fd9bcc04fd70e9c1b447c85f30426caa3d3c43615b8ca336bdafc2b22  $f" | sha256sum -c -; bash "$f")
 ```
 
 </details>
 
 **Pierwsze logowanie** — otwórz `http://IP_KONTENERA:8080` z innego urządzenia w zaufanej sieci. Połączenie HTTP nie jest szyfrowane. Nie przekierowuj portu 8080 w routerze. W zakładce **Sieć** możesz włączyć dostęp przez własną domenę HTTPS i podać prywatny IPv4 Nginxa. Lokalny adres pozostaje dostępny. Instalator nie konfiguruje Nginxa ani tunelu.
+
+## Sprawdzanie wersji w panelu
+
+Po zalogowaniu kliknij status obok numeru wersji w przeglądzie serwera. W zakładce **Aktualizacje** zobaczysz najnowszą stabilną wersję, listę zmian i czas sprawdzenia. Przycisk **Sprawdź teraz** pobiera informacje o wydaniu bez instalacji. Wybierz **Zainstaluj** i potwierdź, aby rozpocząć aktualizację.
+
+Otwarty panel odświeża informacje co 15 minut. Ręczne odczyty w ciągu 30 sekund korzystają z wyniku ostatniej próby. Panel sprawdza podpis wydawcy przed pokazaniem zmian. Dane o dostępności są niezależne od ostatniej próby instalacji i harmonogramu.
 
 ## Aktualizacja w konsoli kontenera
 

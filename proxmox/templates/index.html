@@ -17,9 +17,10 @@
 <p>Hasło znajdziesz w podsumowaniu instalacji.</p>
 {% if lan %}<p class="notice">Połączenie lokalne HTTP jest nieszyfrowane. Loguj się tylko w zaufanej sieci.</p>{% endif %}</section>
 {% else %}
-<div class="intro"><div><div class="kicker" id="host">ŁĄCZENIE</div><h1>Przegląd serwera</h1></div><button id="refresh">↻ Odśwież</button></div>
+<div class="intro"><div><div class="kicker" id="host">ŁĄCZENIE</div><h1>Przegląd serwera</h1>
+<div class="server-release"><span>Kostki Server v{{ version }}</span><button id="releaseShortcut" title="Przejdź do aktualizacji">Sprawdzanie…</button></div></div><button id="refresh">↻ Odśwież</button></div>
 <div class="stats"><article><small>Aktywne gry</small><strong id="count">—</strong></article><article><small>Gracze online</small><strong id="players">—</strong></article><article><small>Pamięć usług</small><strong id="ram">—</strong></article><article><small>Wolny dysk</small><strong id="disk">—</strong></article></div>
-<nav><button data-tab="overview" class="selected">Usługi i gry</button><button data-tab="settings">Ustawienia świata</button><button data-tab="access">Sieć</button><button data-tab="updates">Aktualizacje</button><button data-tab="logs">Dziennik</button></nav>
+<nav><button data-tab="overview" class="selected">Usługi i gry</button><button data-tab="settings">Ustawienia świata</button><button data-tab="access">Sieć</button><button data-tab="updates">Aktualizacje<span id="updateDot" hidden></span></button><button data-tab="logs">Dziennik</button></nav>
 <div id="overview">
 <div class="services">
 {% for unit, name in [('master','Katalog gier'),('world','Serwer świata')] %}
@@ -63,11 +64,29 @@
 <p id="networkResult" role="status"></p>
 </form>
 </section>
-<section id="updates" hidden><div class="row"><h2>Aktualizacje</h2><span class="badge" id="version"></span></div>
-<p id="updateStatus"></p><p id="signing"></p>
+<div id="updates" hidden>
+<section class="release">
+<div class="row"><h2>Wersja serwera</h2><span class="badge" role="status" id="releaseState">Sprawdzanie…</span></div>
+<div class="versions">
+<div><small>Zainstalowana</small><strong id="version">v{{ version }}</strong></div>
+<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+<div><small>Najnowsza stabilna</small><strong id="latestVersion">—</strong></div>
+</div>
+<div class="row release-tools"><small id="checkedAt">Pobieranie informacji o wydaniu…</small>
+<div class="actions"><button id="checkRelease" type="button">↻ Sprawdź teraz</button>
+<button id="installRelease" type="button" data-unit="update" data-action="start" disabled hidden>Zainstaluj</button></div></div>
+<p class="notice" id="releaseNotice" hidden></p>
+<div id="releaseNotes" hidden>
+<div class="row"><h3 id="changesTitle">Lista zmian</h3><a id="releaseLink" target="_blank" rel="noopener noreferrer">Wydanie na GitHubie ↗</a></div>
+<ul id="changesList"></ul>
+</div></section>
+<section><h2>Ustawienia aktualizacji</h2>
+<p id="signing"></p>
 <form id="autoForm"><label class="check"><input name="auto" type="checkbox">Sprawdzaj i instaluj podpisane wydania codziennie</label>
-<p>Przed instalacją nowej wersji serwer zapisze uruchomiony świat i rozłączy graczy. Po aktualizacji wczyta zapis. Bez potwierdzenia zapisu instalacja zostanie przerwana. Starsze instalacje wymagają aktualizacji narzędzi i eksportu gry. Może być konieczne ponowne logowanie.</p>
-<div class="actions"><button class="primary">Zapisz</button><button type="button" data-unit="update" data-action="start" disabled>Sprawdź i zainstaluj</button></div></form></section>
+<p id="worldWarning" hidden>Aktualizacja zapisze uruchomiony świat i rozłączy graczy. Bez potwierdzenia zapisu instalacja zostanie przerwana.</p>
+<div class="actions"><button class="primary">Zapisz ustawienia</button></div></form>
+<p class="last-install">Ostatnia próba instalacji <span id="updateStatus"></span></p></section>
+</div>
 <section id="logs" hidden><div class="row"><h2>Dziennik usług</h2><div class="actions">
 {% for unit,name in [('master','Katalog'),('world','Świat'),('update','Aktualizacje')] %}<button data-unit="{{unit}}" data-action="logs">{{name}}</button>{% endfor %}</div></div><pre id="output">Wybierz usługę.</pre></section>
 {% endif %}

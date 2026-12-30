@@ -59,6 +59,42 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(self.form("/logout").status_code, 200)
         self.assertEqual(self.request("/status").status_code, 401)
 
+    def test_release_metadata_only(self):
+        self.assertEqual(self.request("/release").status_code, 401)
+        self.assertEqual(self.form("/login", password="test").status_code, 200)
+        self.assertEqual(self.request("/release", method="POST").status_code, 403)
+        self.assertEqual(self.request("/release").json["state"], "unsigned")
+        (panel.ETC / "signers").write_text("test")
+        with patch.object(panel, "RELEASE_CACHE", {}), patch.object(panel, "read_release") as read, \
+                patch.object(panel, "control") as control:
+            read.return_value = dict(latest="1.10.0", changes=["Zmiana"])
+            with patch.object(panel, "BASE", panel.ETC):
+                (panel.ETC / "VERSION").write_text("1.9.9")
+                result = self.request("/release").json
+                self.assertEqual(result["state"], "available")
+                self.assertEqual(result["changes"], ["Zmiana"])
+                self.assertTrue(result["available"])
+                self.assertEqual(result["installed"], "1.9.9")
+                self.assertEqual(self.request("/release").json, result)
+                (panel.ETC / "VERSION").write_text("1.10.0")
+                self.assertEqual(self.request("/release").json["state"], "current")
+                read.assert_called_once()
+                panel.RELEASE_CACHE["at"] -= 31
+                self.assertEqual(self.form("/release").json["state"], "current")
+                self.assertEqual(read.call_count, 2)
+                (panel.ETC / "signers").write_text("changed")
+                read.side_effect = subprocess.CalledProcessError(1, ["ssh-keygen"])
+                result = self.request("/release").json
+                self.assertEqual(result["state"], "invalid")
+                self.assertEqual(result["changes"], [])
+                self.assertFalse(result["available"])
+                panel.RELEASE_CACHE.clear()
+                read.side_effect = subprocess.TimeoutExpired("curl", 8)
+                self.assertEqual(self.request("/release").json["state"], "offline")
+                with panel.RELEASE_LOCK:
+                    self.assertEqual(self.request("/release").json["state"], "checking")
+            control.assert_not_called()
+
     def test_forwarded_address(self):
         self.assertEqual(self.request("/v1/games", headers={"X-Forwarded-For": "1.1.1.1"}).status_code, 422)
         with patch("panel.http.client.HTTPConnection") as connector:
@@ -172,6 +208,25 @@ class ReleaseTests(unittest.TestCase):
             trust.write_bytes(b"kostki " + key.with_suffix(".pub").read_bytes())
             manifest = out / "kostki.json"
             info = updater.verify(manifest, trust)
+            # Use local assets as the HTTP response, keeping real SSH verification.
+            run = subprocess.run
+            def download(args, **kwargs):
+                if args[0] == "curl":
+                    dst = Path(args[args.index("-o") + 1])
+                    self.assertIn(dst.name, ("kostki.json", "kostki.json.sig"))
+                    dst.write_bytes((out / dst.name).read_bytes())
+                    return
+                return run(args, **kwargs)
+            with patch.object(panel.subprocess, "run", side_effect=download):
+                result = panel.read_release(trust)
+                self.assertEqual(result["latest"], info["version"])
+                self.assertEqual(result["changes"], info["changes"])
+                self.assertTrue(result["changes"])
+                raw = manifest.read_bytes()
+                manifest.write_bytes(raw + b" ")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    panel.read_release(trust)
+                manifest.write_bytes(raw)
             archive = out / updater.ARCHIVE
             mask = os.umask(0o077)
             try:
