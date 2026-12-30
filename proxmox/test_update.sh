@@ -27,6 +27,7 @@ systemctl() {
     [[ $* == 'start kostki-update.service' ]] || return 42
     echo "$*" >>"$tmp/calls"
     case $scenario in
+        restored) echo 1.2.0 >"$version_file"; msg='Zainstalowano 1.2.0. Świat wznowiony z zapisu.' ;;
         upgrade) echo 1.1.3 >"$version_file"; msg='Zainstalowano 1.1.3' ;;
         current) msg='Brak nowszego wydania.' ;;
         busy) msg='Dostępna wersja 1.1.3. Zatrzymaj świat i ponów lub poczekaj na następny termin.' ;;
@@ -66,6 +67,7 @@ TERM=xterm
 check upgrade 1 0 'from 1.1.2 to 1.1.3'
 grep -q '12 60 3 1 YES (Silent Mode) 2 YES (Verbose Mode) 3 NO (Cancel Update)' "$tmp/menu"
 if grep -q 'service log' "$tmp/result"; then exit 1; fi
+check restored 1 0 'World saved and reloaded'
 check current 2 0 'is up to date'
 grep -q 'service log: -u kostki-update.service' "$tmp/result"
 check busy 1 3 'Update deferred'

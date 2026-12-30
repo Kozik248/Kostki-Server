@@ -66,7 +66,7 @@
 <section id="updates" hidden><div class="row"><h2>Aktualizacje</h2><span class="badge" id="version"></span></div>
 <p id="updateStatus"></p><p id="signing"></p>
 <form id="autoForm"><label class="check"><input name="auto" type="checkbox">Sprawdzaj i instaluj podpisane wydania codziennie</label>
-<p>Instalacja czeka na zatrzymanie świata. Podczas zmiany wersji panel może poprosić o ponowne logowanie.</p>
+<p>Przed instalacją nowej wersji serwer zapisze uruchomiony świat i rozłączy graczy. Po aktualizacji wczyta zapis. Bez potwierdzenia zapisu instalacja zostanie przerwana. Starsze instalacje wymagają aktualizacji narzędzi i eksportu gry. Może być konieczne ponowne logowanie.</p>
 <div class="actions"><button class="primary">Zapisz</button><button type="button" data-unit="update" data-action="start" disabled>Sprawdź i zainstaluj</button></div></form></section>
 <section id="logs" hidden><div class="row"><h2>Dziennik usług</h2><div class="actions">
 {% for unit,name in [('master','Katalog'),('world','Świat'),('update','Aktualizacje')] %}<button data-unit="{{unit}}" data-action="logs">{{name}}</button>{% endfor %}</div></div><pre id="output">Wybierz usługę.</pre></section>

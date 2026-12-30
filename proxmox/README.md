@@ -131,7 +131,15 @@ Pierwsze polecenie zmienia hasło i unieważnia sesje. Dane gry są w `/var/lib/
 
 [Instrukcja uruchomienia `update` i dodania polecenia w starszym kontenerze](../README.md#aktualizacja-w-konsoli-kontenera) dotyczy instalacji z podpisanych wydań. Na hoście Proxmox najpierw wejdź do właściwego kontenera.
 
-Polecenie uruchamia `kostki-update.service` i czeka na zakończenie tej samej usługi, z której korzystają panel i harmonogram. W trybie szczegółowym na końcu pokazuje jej dziennik. Odłożenie aktualizacji z powodu działającego świata zwraca kod 3. Błąd usługi zwraca kod 1. Aktualizacja nie zatrzymuje świata, nie zmienia harmonogramu ani nie aktualizuje pakietów Debiana.
+Polecenie uruchamia `kostki-update.service` i czeka na zakończenie tej samej usługi, z której korzystają panel i harmonogram. W trybie szczegółowym na końcu pokazuje jej dziennik. Błąd usługi zwraca kod 1. Aktualizacja nie zmienia harmonogramu ani pakietów Debiana.
+
+### Zapis świata przed aktualizacją
+
+Ta funkcja jest w kodzie na `main`. Publiczne wydanie 1.1.3 nadal odkłada aktualizację działającego świata. Do obsługi automatycznego zapisu potrzebne są jednocześnie nowy eksport gry dla Linuksa i nowy `kostki-updater`. Sam panel nie zastępuje narzędzi administratora.
+
+W istniejącym kontenerze zaplanuj jednorazową przerwę. Zabezpiecz dane i zatrzymaj świat po zapisie. Wgraj nowy eksport jak w punkcie 4. Po sprawdzeniu podpisu **instalatora z tą zmianą** uruchom w kontenerze jako root `bash ./kostki-install.run --enable-update`. Opcja odświeża narzędzie konsolowe i aktualizator, korzystając z dotychczasowego klucza wydawcy. Następnie uruchom świat. Nie używaj w tym celu instalatora 1.1.3.
+
+Po pobraniu i weryfikacji nowszej wersji aktualizator prosi aktywną grę o zapis `auto_slot_1`, także bez graczy. Bez potwierdzenia świeżego zapisu od bieżącego procesu przerywa operację. Gracze zostają rozłączeni podczas zatrzymywania usługi. Po aktualizacji serwer wczytuje zapis i potwierdza gotowość. Gracze muszą dołączyć ponownie. Wyłączony świat pozostaje wyłączony. Jeśli test usług lub wczytanie świata nie powiedzie się, aktualizator próbuje przywrócić poprzednią wersję i uruchomić świat z zapisu. Sprawdź dziennik przez `journalctl -u kostki-update -u kostki-world -n 100 --no-pager`.
 
 ## 6. Podpisane wydania z GitHub Releases
 
@@ -160,6 +168,6 @@ python -B proxmox/build.py --sign-key "$HOME\.ssh\kostki-release"
 ```
 
 4. Sprawdź, czy w `dist` powstał `install.sh`. Brak pliku oznacza niezgodność klucza lub wersji. W GitHub Releases opublikuj razem `install.sh`, `kostki-install.run`, `kostki-install.run.sig`, `kostki-install.sha256`, `publisher.pub`, `kostki.json`, `kostki.json.sig` oraz `kostki-server.tar.gz` z `dist` pod tagiem `v<wersja>`. Ustaw wydanie jako najnowsze stabilne. Plik instalatora służy do nowych instalacji. Zbudowany z opcją podpisu zawiera już publiczny klucz aktualizacji. Nie przekazuj nikomu klucza prywatnego.
-5. W panelu wybierz Aktualizacje → Sprawdź i zainstaluj albo włącz codzienne sprawdzanie. Timer działa między 04:00 a 04:15 czasu kontenera i może nadrobić pominięty termin. Nowsza wersja czeka na zatrzymanie świata i kolejną próbę. Aktualizator sprawdza podpis manifestu, wersję, sumę SHA-256 i zestaw plików. Wymaga 128 MiB wolnego miejsca. Przełącza wersję i próbuje przywrócić poprzednią po nieudanym teście usług. Po zmianie wersji zaloguj się ponownie.
+5. W panelu wybierz Aktualizacje → Sprawdź i zainstaluj albo włącz codzienne sprawdzanie. Timer działa między 04:00 a 04:15 czasu kontenera i może nadrobić pominięty termin. Aktualizator sprawdza podpis manifestu, wersję, sumę SHA-256 i zestaw plików. Wymaga 128 MiB wolnego miejsca. Przełącza wersję i próbuje przywrócić poprzednią po nieudanym teście usług. Po zmianie wersji zaloguj się ponownie.
 
 Aktualizacja obejmuje panel, katalog, program uruchamiający świat. Eksport gry pozostaje w oddzielnym katalogu. Nie zmienia uprawnień, narzędzi administratora, jednostek systemd, Nginxa, tunelu ani systemu operacyjnego. [Podpisy OpenSSH](https://man.openbsd.org/ssh-keygen.1) · [Adresy wydań GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)

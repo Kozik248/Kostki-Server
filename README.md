@@ -46,7 +46,7 @@ Jako root **w kontenerze Kostki Server** wpisz
 update
 ```
 
-Wybierz **YES (Silent Mode)**, aby zobaczyć wynik, albo **YES (Verbose Mode)**, aby zobaczyć także dziennik usługi. **NO (Cancel Update)** kończy polecenie bez zmian. Jeśli świat działa, nowa wersja poczeka. Zapisz grę, zatrzymaj świat i ponownie wpisz `update`.
+Wybierz **YES (Silent Mode)**, aby zobaczyć wynik, albo **YES (Verbose Mode)**, aby zobaczyć także dziennik usługi. **NO (Cancel Update)** kończy polecenie bez zmian. W wydaniu 1.1.3 aktywny świat trzeba zatrzymać ręcznie. [Kod na main obsługuje automatyczny zapis i wznowienie świata](proxmox/README.md#zapis-świata-przed-aktualizacją) z odpowiednim eksportem gry i nowym aktualizatorem.
 
 **Kontenery utworzone przed 1.1.3** wymagają jednorazowego dodania polecenia, nawet po aktualizacji aplikacji z panelu. W konsoli kontenera jako root wykonaj
 

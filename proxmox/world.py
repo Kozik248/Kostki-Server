@@ -37,7 +37,7 @@ else:
     legacy = Path("/etc/kostki/domain")
     domain = legacy.read_text().strip() if legacy.exists() else ""
 target = "https://" + domain if cfg.get("public") and domain else ip + ":8787"
-args = [str(game / "Kostki.x86_64"), "--headless", "--server", "--public", "--master", target,
+args = [str(game / "Kostki.x86_64"), "--headless", "--server", "--public", "--managed-updates", "--master", target,
         "--bind", ip, "--port", str(port), "--server-name", name, "--save-slot", "slot_1"]
 if (data / "saves/auto_slot_1.save").exists():
     args.extend(["--load", "auto_slot_1"])

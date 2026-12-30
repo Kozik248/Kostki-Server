@@ -77,6 +77,7 @@ run_update() {
     local before after started result rc=0 verbose=no
     before=$(<"$version_file")
     printf '  📦  Installed version: %s%s%s\n' "$green" "$before" "$reset"
+    printf '  💡  A new release will save and restart a running world. Players will disconnect.\n'
     choose_update
     [[ -s $signers ]] || fail 'Missing publisher key in /etc/kostki/signers.'
     started=$(date '+%Y-%m-%d %H:%M:%S')
@@ -96,6 +97,9 @@ run_update() {
     [[ -s $status_file && -s $version_file ]] || fail 'Missing update result or installed version.'
     after=$(<"$version_file")
     result=$(<"$status_file")
+    if [[ $result == *'Świat wznowiony z zapisu.' ]]; then
+        printf '  ✔️  World saved and reloaded. Players can reconnect.\n'
+    fi
     if [[ $after != "$before" ]]; then
         printf '  ✔️  %sKostki Server updated from %s to %s.%s\n' "$green" "$before" "$after" "$reset"
     else

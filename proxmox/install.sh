@@ -432,6 +432,12 @@ enable_update() {
     [[ -s publisher.pub && -s /etc/kostki/signers ]] &&
         grep -Fxq "kostki $(cat publisher.pub)" /etc/kostki/signers ||
         die 'This installation does not trust this publisher.'
+    local update_state
+    update_state=$(systemctl show kostki-update.service -p ActiveState --value)
+    if [[ $update_state != inactive && $update_state != failed ]]; then
+        die 'Wait for the current update to finish.'
+    fi
+    install -m 755 updater.py /usr/local/sbin/kostki-updater
     install_update_command /usr/local/bin
 }
 

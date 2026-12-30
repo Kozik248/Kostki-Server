@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -86,7 +87,7 @@ def unpack(archive, target, info):
 
 def state(unit):
     return subprocess.check_output(["systemctl", "show", "-p", "ActiveState", "--value",
-                                    "kostki-" + unit + ".service"], text=True).strip()
+                                    "kostki-" + unit + ".service"], text=True, timeout=5).strip()
 
 
 def switch(path):
@@ -118,6 +119,163 @@ def healthy(units):
     return False
 
 
+WORLD_DATA = Path("/var/lib/kostki-world/data/godot/app_userdata/Kostki")
+
+
+def world_io(operation, pid, token):
+    """Run only as kostki-world. Never follow game-owned paths as root."""
+    request = WORLD_DATA / "update.request"
+    reply = WORLD_DATA / "update.reply"
+    ready = WORLD_DATA / "update.ready"
+    save = WORLD_DATA / "saves/auto_slot_1.save"
+
+    def read(path):
+        try:
+            with path.open("rb") as file:
+                return file.read(160).decode("ascii").strip()
+        except FileNotFoundError:
+            return ""
+
+    if operation == "release":
+        if read(request).split()[1:2] == [token]:
+            request.unlink(missing_ok=True)
+        return
+    if operation == "before-start":
+        if not save.is_file() or save.stat().st_size == 0:
+            raise RuntimeError("Brak zapisu do wczytania. Nie uruchamiam pustego świata.")
+        ready.unlink(missing_ok=True)
+        return
+    if operation == "ready":
+        return read(ready) == pid + " auto_slot_1"
+    if operation != "save":
+        raise ValueError("Invalid world operation")
+    if read(ready) not in (pid, pid + " auto_slot_1"):
+        raise RuntimeError("Świat nie jest gotowy lub eksport gry nie obsługuje zapisu na żądanie.")
+    previous = save.stat().st_ino if save.exists() else None
+    deadline = time.monotonic() + 45
+    message = f"{pid} {token} {int(time.time()) + 75}"
+    with tempfile.NamedTemporaryFile(dir=WORLD_DATA, delete=False) as file:
+        file.write(message.encode("ascii"))
+    Path(file.name).replace(request)
+    while time.monotonic() < deadline:
+        response = read(reply)
+        if response == "error " + message:
+            raise RuntimeError("Gra zgłosiła błąd zapisu świata.")
+        if response == "saved " + message:
+            if not save.is_file() or save.stat().st_size == 0 or save.stat().st_ino == previous:
+                raise RuntimeError("Brak nowego zapisu świata.")
+            return
+        time.sleep(0.25)
+    raise TimeoutError("Gra nie potwierdziła zapisu. Świat nie został zatrzymany.")
+
+
+def game_command(operation, pid="", token=""):
+    result = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), "--world-io",
+                             operation, pid, token], user="kostki-world", group="kostki-world",
+                            extra_groups=[], cwd="/", capture_output=True, timeout=50 if operation == "save" else 5)
+    if result.returncode == 2 and operation == "ready":
+        return False
+    if result.returncode:
+        raise RuntimeError(result.stderr.decode("utf-8", "replace").strip()[:200] or "Błąd komunikacji ze światem.")
+    return True
+
+
+def world_pid():
+    pid = subprocess.check_output(["systemctl", "show", "kostki-world.service", "-p", "MainPID", "--value"],
+                                  text=True, timeout=5).strip()
+    if not pid.isdecimal() or int(pid) < 1:
+        raise RuntimeError("Nie można ustalić procesu świata.")
+    return pid
+
+
+def world_service(action):
+    subprocess.run(["systemctl", action, "kostki-world.service"], check=True, timeout=110)
+
+
+def save_and_stop():
+    pid = world_pid()
+    token = secrets.token_hex(16)
+    record("Zapisuję świat przed aktualizacją…")
+    try:
+        game_command("save", pid, token)
+        if world_pid() != pid or state("world") != "active":
+            raise RuntimeError("Proces świata zmienił się podczas zapisu.")
+        record("Zapis potwierdzony. Zatrzymuję świat…")
+        world_service("stop")
+        if state("world") != "inactive":
+            raise RuntimeError("Nie udało się zatrzymać świata.")
+    finally:
+        game_command("release", pid, token)
+
+
+def start_saved_world():
+    # A full status volume must not prevent recovery of a stopped world.
+    try:
+        record("Uruchamiam świat z zapisu…")
+    except OSError as exc:
+        print(exc, file=sys.stderr)
+    game_command("before-start")
+    world_service("start")
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        status = state("world")
+        if status == "activating":
+            time.sleep(0.5)
+            continue
+        if status != "active":
+            break
+        pid = world_pid()
+        if game_command("ready", pid) and state("world") == "active" and world_pid() == pid:
+            return
+        time.sleep(0.5)
+    raise RuntimeError("Gra nie potwierdziła wczytania zapisu.")
+
+
+def deploy(stage, dest, previous):
+    units = ["panel"]
+    if state("master") == "active":
+        units.append("master")
+    initial = state("world")
+    if initial not in ("active", "inactive", "failed"):
+        raise RuntimeError("Świat zmienia stan. Ponów aktualizację później.")
+    running = initial == "active"
+    # Stage and validate everything before interrupting a live session.
+    (stage / "app").rename(dest)
+    switched = False
+    started = False
+    try:
+        if running:
+            save_and_stop()
+        elif state("world") not in ("inactive", "failed"):
+            raise RuntimeError("Świat został włączony podczas aktualizacji.")
+        switch(dest)
+        switched = True
+        restart(units)
+        if not healthy(units):
+            raise RuntimeError("Usługi nie przeszły testów")
+        if running:
+            started = True
+            start_saved_world()
+    except Exception:
+        try:
+            if switched:
+                try:
+                    if started:
+                        world_service("stop")
+                finally:
+                    switch(previous)
+                    restart(units)
+        finally:
+            if CURRENT.resolve() == previous:
+                try:
+                    if running and state("world") in ("inactive", "failed"):
+                        start_saved_world()
+                finally:
+                    dest.rename(stage / "rejected")
+        raise
+    return running
+
+
 def main():
     if not SIGNERS.is_file():
         raise ValueError("Brak klucza wydawcy")
@@ -132,37 +290,29 @@ def main():
         number = info["version"]
         if version(number) <= version((previous / "VERSION").read_text().strip()):
             return record("Brak nowszego wydania.")
-        if state("world") not in ("inactive", "failed"):
-            return record("Dostępna wersja " + number + ". Zatrzymaj świat i ponów lub poczekaj na następny termin.")
         if shutil.disk_usage(stage).free < 128 * 1024**2:
             raise OSError("Wymagane 128 MiB wolnego miejsca")
         record("Pobieram wersję " + number)
         fetch(stage / ARCHIVE, 16 * 1024**2)
         unpack(stage / ARCHIVE, stage / "app", info)
-        if state("world") not in ("inactive", "failed"):
-            return record("Świat jest uruchomiony. Odłożono instalację.")
-        units = ["panel"]
-        if state("master") == "active":
-            units.append("master")
         dest = RELEASES / number
-        (stage / "app").rename(dest)
-        switch(dest)
-        try:
-            restart(units)
-            if not healthy(units):
-                raise RuntimeError("Usługi nie przeszły testów")
-        except Exception:
-            switch(previous)
-            restart(units)
-            dest.rename(stage / "rejected")
-            raise
-        record("Zainstalowano " + number)
+        restored = deploy(stage, dest, previous)
+        record("Zainstalowano " + number + (". Świat wznowiony z zapisu." if restored else ""))
         for old in RELEASES.iterdir():
             if old not in (dest, previous) and re.fullmatch(r"\d+\.\d+\.\d+", old.name):
                 shutil.rmtree(old)
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--world-io"]:
+        if os.getuid() == 0 or len(sys.argv) != 5:
+            sys.exit("Invalid world helper invocation")
+        try:
+            if world_io(*sys.argv[2:]) is False:
+                sys.exit(2)
+        except Exception as exc:
+            sys.exit(str(exc))
+        sys.exit(0)
     try:
         main()
     except Exception as exc:
