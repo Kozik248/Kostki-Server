@@ -72,7 +72,7 @@ Jeżeli masz już osobny, czysty Debian 13 amd64 z systemd, możesz uruchomić t
 1. W zaufanej sieci otwórz np. `http://192.168.1.50:8080`. Użyj adresu z podsumowania i hasła administratora. Lokalny HTTP nie szyfruje danych. Ogranicz dostęp zaporą do zaufanych komputerów i Nginxa. Z sieci publicznej używaj wyłącznie HTTPS.
 2. Jeśli korzystasz wyłącznie z LAN, możesz przejść do kroku 4. Aby skonfigurować dostęp zewnętrzny, otwórz **Sieć**, zaznacz **Włącz dostęp przez domenę HTTPS** i wpisz samą domenę oraz prywatny adres IPv4 Nginxa. Kliknij **Zapisz ustawienia sieci**.
 3. Panel stosuje zmiany od razu. Przy zmianie domeny lub proxy z sesji HTTPS zaloguj się ponownie pod nowym adresem lub lokalnie. Odznaczenie opcji i zapis wyłącza dostęp przez domenę i przełącza ustawienia publikacji świata na LAN. Jeżeli świat już działa, uruchom go ponownie, żeby zmienił katalog.
-4. Użytkownicy 1.0.0 mogą zaktualizować usługę z panelu. Ustawienia poprzedniej wersji pozostają aktywne do pierwszego zapisu w zakładce Sieć.
+4. W instalacjach sprzed 1.2.0 najpierw [odśwież aktualizator](../README.md#aktualizacja-w-konsoli-kontenera). Ustawienia poprzedniej wersji pozostają aktywne do pierwszego zapisu w zakładce Sieć.
 
 ### Własny Nginx
 
@@ -135,7 +135,7 @@ Polecenie uruchamia `kostki-update.service` i czeka na zakończenie tej samej us
 
 ### Zapis świata przed aktualizacją
 
-Ta funkcja jest w kodzie na `main`. Publiczne wydanie 1.1.3 nadal odkłada aktualizację działającego świata. Do obsługi automatycznego zapisu potrzebne są jednocześnie nowy eksport gry dla Linuksa i nowy `kostki-updater`. Sam panel nie zastępuje narzędzi administratora.
+Panel i katalog działają samodzielnie. Pomiń ten krok, jeśli kontener nie prowadzi rozgrywki. Zapis na żądanie wymaga zgodnego eksportu gry dla Linuksa oraz aktualizatora w wersji co najmniej 1.2.0.
 
 W istniejącym kontenerze zaplanuj jednorazową przerwę. Zabezpiecz dane i zatrzymaj świat po zapisie. Wgraj nowy eksport jak w punkcie 4. Po sprawdzeniu podpisu **instalatora z tą zmianą** uruchom w kontenerze jako root `bash ./kostki-install.run --enable-update`. Opcja odświeża narzędzie konsolowe i aktualizator, korzystając z dotychczasowego klucza wydawcy. Następnie uruchom świat. Nie używaj w tym celu instalatora 1.1.3.
 
@@ -143,7 +143,7 @@ Po pobraniu i weryfikacji nowszej wersji aktualizator prosi aktywną grę o zapi
 
 ## 6. Podpisane wydania z GitHub Releases
 
-Podpisany instalator z GitHub Releases zawiera klucz publiczny. Wystarczy włączyć aktualizacje w panelu. Poniższe kroki 1–2 dotyczą własnego klucza i lokalnej instalacji bez podpisu. Mechanizm pobiera trzy **publicznie dostępne** pliki z najnowszego stabilnego wydania `Kozik248/Kostki-Server`. Nie publikuje niczego samodzielnie. Archiwum aktualizacji obejmuje wyłącznie kod serwera.
+Podpisany instalator z GitHub Releases zawiera klucz publiczny. Wystarczy włączyć aktualizacje w panelu. Poniższe kroki 1–2 dotyczą własnego klucza i lokalnej instalacji bez podpisu. Mechanizm pobiera cztery **publicznie dostępne** pliki z najnowszego stabilnego wydania `Kozik248/Kostki-Server`. Nie publikuje niczego samodzielnie. Archiwum aktualizacji obejmuje wyłącznie kod serwera.
 
 1. Na komputerze wydawcy w PowerShell utwórz oddzielny klucz, zabezpiecz go hasłem i zachowaj kopię poza projektem. Użyj nowej nazwy pliku, jeśli taki klucz już istnieje.
 
@@ -167,7 +167,7 @@ pct exec 123 -- kostki-admin trust /root/kostki-release.pub
 python -B proxmox/build.py --sign-key "$HOME\.ssh\kostki-release"
 ```
 
-4. Sprawdź, czy w `dist` powstał `install.sh`. Brak pliku oznacza niezgodność klucza lub wersji. W GitHub Releases opublikuj razem `install.sh`, `kostki-install.run`, `kostki-install.run.sig`, `kostki-install.sha256`, `publisher.pub`, `kostki.json`, `kostki.json.sig` oraz `kostki-server.tar.gz` z `dist` pod tagiem `v<wersja>`. Ustaw wydanie jako najnowsze stabilne. Plik instalatora służy do nowych instalacji. Zbudowany z opcją podpisu zawiera już publiczny klucz aktualizacji. Nie przekazuj nikomu klucza prywatnego.
+4. Sprawdź, czy w `dist` powstał `install.sh`. Brak pliku oznacza niezgodność klucza lub wersji. W GitHub Releases opublikuj razem `install.sh`, `kostki-install.run`, `kostki-install.run.sig`, `kostki-install.sha256`, `publisher.pub`, `kostki.json`, `kostki.json.sig` oraz `kostki-server.tar.gz` i `kostki-tools.tar.gz` z `dist` pod tagiem `v<wersja>`. Ustaw wydanie jako najnowsze stabilne. Plik instalatora służy do nowych instalacji. Zbudowany z opcją podpisu zawiera już publiczny klucz aktualizacji. Nie przekazuj nikomu klucza prywatnego.
 5. W panelu wybierz Aktualizacje → Sprawdź i zainstaluj albo włącz codzienne sprawdzanie. Timer działa między 04:00 a 04:15 czasu kontenera i może nadrobić pominięty termin. Aktualizator sprawdza podpis manifestu, wersję, sumę SHA-256 i zestaw plików. Wymaga 128 MiB wolnego miejsca. Przełącza wersję i próbuje przywrócić poprzednią po nieudanym teście usług. Po zmianie wersji zaloguj się ponownie.
 
-Aktualizacja obejmuje panel, katalog, program uruchamiający świat. Eksport gry pozostaje w oddzielnym katalogu. Nie zmienia uprawnień, narzędzi administratora, jednostek systemd, Nginxa, tunelu ani systemu operacyjnego. [Podpisy OpenSSH](https://man.openbsd.org/ssh-keygen.1) · [Adresy wydań GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)
+Podpisany manifest obejmuje dwie paczki. Pierwsza zawiera panel, katalog i program uruchamiający świat. Druga zawiera aktualizator, polecenia administratora i definicje usług systemd. Aktualizator sprawdza obie paczki przed zmianą wersji i przywraca poprzednie pliki po nieudanym teście. Eksport gry, dane, hasła, Nginx i tunel pozostają poza aktualizacją. [Podpisy OpenSSH](https://man.openbsd.org/ssh-keygen.1) · [Adresy wydań GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)

@@ -1,4 +1,5 @@
 """Run with the repository root and proxmox on PYTHONPATH."""
+import os
 import re
 import subprocess
 import tempfile
@@ -172,7 +173,21 @@ class ReleaseTests(unittest.TestCase):
             manifest = out / "kostki.json"
             info = updater.verify(manifest, trust)
             archive = out / updater.ARCHIVE
-            updater.unpack(archive, root / "app", info)
+            mask = os.umask(0o077)
+            try:
+                updater.unpack(archive, root / "app", info)
+            finally:
+                os.umask(mask)
+            if os.name == "posix":
+                self.assertEqual((root / "app").stat().st_mode & 0o777, 0o755)
+            tools = out / updater.TOOLS_ARCHIVE
+            updater.stage_tools(tools, root / "tools", info)
+            for name in updater.TOOLS:
+                self.assertEqual((root / "tools" / name).read_bytes(), build.normalized(build.HERE / name))
+            tools.write_bytes(b"tampered tools")
+            with self.assertRaises(ValueError):
+                updater.stage_tools(tools, root / "untrusted", info)
+            self.assertFalse((root / "untrusted").exists())
             self.assertFalse(any(f.suffix in (".pck", ".x86_64", ".gd", ".tscn") for f in (root / "app").rglob("*")))
             installer = out / "kostki-install.run"
             verify = ["ssh-keygen", "-Y", "verify", "-I", "kostki", "-n",

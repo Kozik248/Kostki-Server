@@ -57,6 +57,8 @@ def verify(manifest, signers):
     data = json.loads(raw)
     if data["format"] != 1 or not re.fullmatch("[0-9a-f]{64}", data["sha256"]):
         raise ValueError("Nieznany format wydania")
+    if not re.fullmatch("[0-9a-f]{64}", data.get("tools_sha256", "")):
+        raise ValueError("Brak podpisanej sumy narzędzi")
     version(data["version"])
     return data
 
@@ -64,7 +66,15 @@ def verify(manifest, signers):
 def unpack(archive, target, info):
     if digest(archive) != info["sha256"]:
         raise ValueError("Niezgodna suma wydania")
-    remaining = set(FILES)
+    unpack_files(archive, target, FILES)
+    if (target / "VERSION").read_text().strip() != info["version"]:
+        raise ValueError("Niezgodna wersja aplikacji")
+    for path in target.glob("*.py"):
+        compile(path.read_bytes(), str(path), "exec")
+
+
+def unpack_files(archive, target, files):
+    remaining = set(files)
     budget = 32 * 1024**2
     target.mkdir(mode=0o755)
     with tarfile.open(archive, "r|gz") as tar:
@@ -79,10 +89,91 @@ def unpack(archive, target, info):
             with tar.extractfile(item) as src, path.open("xb") as dest:
                 shutil.copyfileobj(src, dest, length=1024**2)
             path.chmod(0o644)
-    if remaining or (target / "VERSION").read_text().strip() != info["version"]:
+    if remaining:
         raise ValueError("Niekompletne wydanie")
-    for path in target.glob("*.py"):
-        compile(path.read_bytes(), str(path), "exec")
+    # systemd runs the updater with UMask=0077. Services must traverse the release.
+    target.chmod(0o755)
+
+
+TOOLS_ARCHIVE = "kostki-tools.tar.gz"
+TOOLS = {
+    "updater.py": "/usr/local/sbin/kostki-updater",
+    "admin.py": "/usr/local/sbin/kostki-admin",
+    "action.sh": "/usr/local/sbin/kostki-action",
+    "update.sh": "/usr/local/bin/kostki-update",
+    **{"units/" + name: "/etc/systemd/system/" + name for name in (
+        "kostki-boot.service", "kostki-master.service", "kostki-panel.service",
+        "kostki-scheduled.service", "kostki-update.service", "kostki-update.timer",
+        "kostki-world.service")},
+}
+
+
+def stage_tools(archive, target, info):
+    if digest(archive) != info["tools_sha256"]:
+        raise ValueError("Niezgodna suma narzędzi")
+    unpack_files(archive, target, TOOLS)
+    for name in TOOLS:
+        path = target / name
+        if name.endswith(".py"):
+            compile(path.read_bytes(), name, "exec")
+        if name.endswith(".sh"):
+            subprocess.run(["bash", "-n", str(path)], check=True)
+
+
+def atomic_copy(source, destination, mode):
+    # Rename within one filesystem. The running updater keeps its old inode.
+    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as handle:
+        temp = Path(handle.name)
+    try:
+        shutil.copyfile(source, temp)
+        temp.chmod(mode)
+        temp.replace(destination)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+class ToolChanges:
+    def __init__(self, stage):
+        self.stage = stage
+        self.undo = []
+        self.units = False
+
+    def apply(self):
+        for name, path in TOOLS.items():
+            src = self.stage / "tools" / name
+            dst = Path(path)
+            if dst.is_symlink() or (dst.exists() and not dst.is_file()):
+                raise ValueError(f"Nieoczekiwany plik: {path}")
+            mode = 0o644 if name.startswith("units/") else 0o755
+            old = None
+            if dst.exists():
+                if name == "update.sh" and b"# Kostki console client." not in dst.read_bytes():
+                    raise ValueError("Konflikt nazwy kostki-update")
+                if digest(src) == digest(dst) and dst.stat().st_mode & 0o777 == mode:
+                    continue
+                old = self.stage / "backup" / name
+                old.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(dst, old)
+            atomic_copy(src, dst, mode)
+            self.undo.append((dst, old))
+            self.units |= name.startswith("units/")
+        if self.units:
+            reload_units()
+
+    def rollback(self):
+        for dst, old in reversed(self.undo):
+            if old is None:
+                dst.unlink(missing_ok=True)
+            else:
+                atomic_copy(old, dst, old.stat().st_mode & 0o777)
+        if self.units:
+            reload_units()
+
+
+def reload_units():
+    subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=60)
+    if subprocess.run(["systemctl", "is-active", "--quiet", "kostki-update.timer"]).returncode == 0:
+        subprocess.run(["systemctl", "restart", "kostki-update.timer"], check=True, timeout=30)
 
 
 def state(unit):
@@ -231,7 +322,7 @@ def start_saved_world():
     raise RuntimeError("Gra nie potwierdziła wczytania zapisu.")
 
 
-def deploy(stage, dest, previous):
+def deploy(stage, dest, previous, tools=None):
     units = ["panel"]
     if state("master") == "active":
         units.append("master")
@@ -248,6 +339,8 @@ def deploy(stage, dest, previous):
             save_and_stop()
         elif state("world") not in ("inactive", "failed"):
             raise RuntimeError("Świat został włączony podczas aktualizacji.")
+        if tools:
+            tools.apply()
         switch(dest)
         switched = True
         restart(units)
@@ -264,7 +357,13 @@ def deploy(stage, dest, previous):
                         world_service("stop")
                 finally:
                     switch(previous)
-                    restart(units)
+                    try:
+                        if tools:
+                            tools.rollback()
+                    finally:
+                        restart(units)
+            elif tools:
+                tools.rollback()
         finally:
             if CURRENT.resolve() == previous:
                 try:
@@ -295,8 +394,10 @@ def main():
         record("Pobieram wersję " + number)
         fetch(stage / ARCHIVE, 16 * 1024**2)
         unpack(stage / ARCHIVE, stage / "app", info)
+        fetch(stage / TOOLS_ARCHIVE, 16 * 1024**2)
+        stage_tools(stage / TOOLS_ARCHIVE, stage / "tools", info)
         dest = RELEASES / number
-        restored = deploy(stage, dest, previous)
+        restored = deploy(stage, dest, previous, ToolChanges(stage))
         record("Zainstalowano " + number + (". Świat wznowiony z zapisu." if restored else ""))
         for old in RELEASES.iterdir():
             if old not in (dest, previous) and re.fullmatch(r"\d+\.\d+\.\d+", old.name):

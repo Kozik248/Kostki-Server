@@ -26,12 +26,12 @@ bash -c "$(curl -fsSL https://github.com/Kozik248/Kostki-Server/releases/latest/
 </details>
 
 <details>
-<summary>Instalacja konkretnej wersji 1.1.3 z dodatkową kontrolą SHA-256 skryptu startowego</summary>
+<summary>Instalacja konkretnej wersji 1.2.0 z dodatkową kontrolą SHA-256 skryptu startowego</summary>
 
-Krótka komenda ufa skryptowi startowemu pobranemu z GitHuba. Poniższa komenda przed uruchomieniem sprawdza także jego sumę, przypisaną do wersji 1.1.3. Nie wybiera kolejnych wydań.
+Krótka komenda ufa skryptowi startowemu pobranemu z GitHuba. Poniższa komenda przed uruchomieniem sprawdza także jego sumę, przypisaną do wersji 1.2.0. Nie wybiera kolejnych wydań.
 
 ```bash
-(set -e; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -qfsSL --proto '=https' --proto-redir '=https' https://github.com/Kozik248/Kostki-Server/releases/download/v1.1.3/install.sh -o "$f"; echo "7912123cb6d6137ba77c1298cf9ce48299f063cb22bf8d2bd97bc17e63e22781  $f" | sha256sum -c -; bash "$f")
+(set -e; f=$(mktemp); trap 'rm -f -- "$f"' EXIT; curl -qfsSL --proto '=https' --proto-redir '=https' https://github.com/Kozik248/Kostki-Server/releases/download/v1.2.0/install.sh -o "$f"; echo "9e0eb75cd6c256c7569044f60cbcf8eeae83819736845f7ea9043446dfc4c8bf  $f" | sha256sum -c -; bash "$f")
 ```
 
 </details>
@@ -46,17 +46,19 @@ Jako root **w kontenerze Kostki Server** wpisz
 update
 ```
 
-Wybierz **YES (Silent Mode)**, aby zobaczyć wynik, albo **YES (Verbose Mode)**, aby zobaczyć także dziennik usługi. **NO (Cancel Update)** kończy polecenie bez zmian. W wydaniu 1.1.3 aktywny świat trzeba zatrzymać ręcznie. [Kod na main obsługuje automatyczny zapis i wznowienie świata](proxmox/README.md#zapis-świata-przed-aktualizacją) z odpowiednim eksportem gry i nowym aktualizatorem.
+Wybierz **YES (Silent Mode)**, aby zobaczyć wynik, albo **YES (Verbose Mode)**, aby zobaczyć także dziennik usługi. **NO (Cancel Update)** kończy polecenie bez zmian.
 
-**Kontenery utworzone przed 1.1.3** wymagają jednorazowego dodania polecenia, nawet po aktualizacji aplikacji z panelu. W konsoli kontenera jako root wykonaj
+**Kontenery utworzone przed 1.2.0** wymagają jednorazowego odświeżenia aktualizatora, także wtedy, gdy panel pokazuje już wersję 1.2.0. W konsoli kontenera jako root wykonaj
 
 ```bash
 bash -c "$(curl -fsSL https://github.com/Kozik248/Kostki-Server/releases/latest/download/install.sh)" -- --enable-update
 ```
 
-Ta opcja sprawdza podpis instalatora kluczem z kontenera i dodaje tylko polecenie konsolowe. Następnie wpisz `update`. Jeśli inny program zajmuje nazwę `update`, pozostaje bez zmian. Użyj wtedy `kostki-update`. W środowisku bez `whiptail` dostępne jest menu tekstowe.
+Ta opcja sprawdza podpis instalatora kluczem z kontenera i odświeża polecenie konsolowe oraz aktualizator. Następnie wpisz `update`. Jeśli inny program zajmuje nazwę `update`, pozostaje bez zmian. Użyj wtedy `kostki-update`. W środowisku bez `whiptail` dostępne jest menu tekstowe.
 
-**Aktualizacja z 1.0.0** — w dotychczasowym panelu wybierz Aktualizacje → Sprawdź i zainstaluj. Dotychczasowa domena i adres Nginxa zostają zachowane. Dostęp lokalny wymaga dopuszczenia zaufanych urządzeń do portu 8080 na zaporze.
+Wersja 1.2.0 i kolejne pobierają podpisane wydania panelu, katalogu, narzędzi i usług systemd. W kontenerze z samym panelem i katalogiem pliki gry są zbędne. [Zapis i wznowienie aktywnego świata](proxmox/README.md#zapis-świata-przed-aktualizacją) wymagają zgodnego eksportu gry.
+
+**Aktualizacja z 1.0.0** — najpierw odśwież aktualizator jak wyżej. Dotychczasowa domena i adres Nginxa zostają zachowane. Dostęp lokalny wymaga dopuszczenia zaufanych urządzeń do portu 8080 na zaporze.
 
 Odcisk klucza wydawcy to `SHA256:JbNV3NnS+1ooMg2Nytlbrmq96td69TCorGLf8hmGUzg`. Klucz publiczny do sprawdzania aktualizacji trafia do kontenera automatycznie. Codzienne aktualizacje włączysz w panelu.
 

@@ -4,7 +4,7 @@
 {
 set -euo pipefail
 umask 077
-version=1.1.3
+version=1.2.0
 base="https://github.com/Kozik248/Kostki-Server/releases/download/v$version"
 case "${1:-}" in
   --check) ;;

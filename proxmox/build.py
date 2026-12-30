@@ -8,7 +8,7 @@ import subprocess
 import tarfile
 import tempfile
 from pathlib import Path
-from updater import ARCHIVE, FILES, digest, verify, version
+from updater import ARCHIVE, FILES, TOOLS, TOOLS_ARCHIVE, digest, verify, version
 
 HERE = Path(__file__).resolve().parent
 STUB = r"""#!/bin/bash
@@ -52,13 +52,18 @@ def build(out, key):
     with tarfile.open(archive, "w:gz", compresslevel=2) as tar:
         for name in FILES:
             add(tar, name, normalized((HERE.parent if name == "master.py" else HERE) / name))
+    tools = out / TOOLS_ARCHIVE
+    scripts = {name: normalized(HERE / name) for name in TOOLS}
+    with tarfile.open(tools, "w:gz", compresslevel=2) as tar:
+        for name, data in scripts.items():
+            add(tar, name, data)
     manifest = out / "kostki.json"
-    manifest.write_bytes(json.dumps(dict(format=1, version=number, sha256=digest(archive))).encode("ascii"))
+    manifest.write_bytes(json.dumps(dict(format=1, version=number, sha256=digest(archive),
+                                        tools_sha256=digest(tools))).encode("ascii"))
     (out / "kostki.json.sig").unlink(missing_ok=True)
     for stale in ("kostki-install.run.sig", "publisher.pub", "install.sh"):
         (out / stale).unlink(missing_ok=True)
-    scripts = {name: normalized(HERE / name) for name in ("action.sh", "install.sh", "update.sh", "admin.py", "updater.py")}
-    scripts.update({"units/" + p.name: normalized(p) for p in (HERE / "units").glob("kostki-*")})
+    scripts["install.sh"] = normalized(HERE / "install.sh")
     with tempfile.TemporaryDirectory(dir=out) as folder:
         if key:
             pub = subprocess.check_output(["ssh-keygen", "-y", "-f", str(key)]).split()

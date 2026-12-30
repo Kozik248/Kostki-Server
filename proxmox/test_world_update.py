@@ -48,6 +48,38 @@ class WorldUpdateTests(unittest.TestCase):
     def deploy(self):
         return u.deploy(self.stage, self.dest, self.previous)
 
+    def test_tools_rollback_with_panel(self):
+        self.world = "inactive"
+        self.assertFalse((self.stage / "backup").exists())
+        tools = self.stage / "tools"
+        (tools / "units").mkdir(parents=True)
+        (tools / "units/test.service").write_bytes(b"new")
+        (tools / "admin.py").write_bytes(b"new script")
+        admin = self.stage / "admin"
+        unit = self.stage / "test.service"
+        admin.write_bytes(b"old script")
+        u.healthy.return_value = False
+        with patch.object(u, "TOOLS", {"admin.py": admin, "units/test.service": unit}), patch.object(u, "reload_units") as reload:
+            with self.assertRaises(RuntimeError):
+                u.deploy(self.stage, self.dest, self.previous, u.ToolChanges(self.stage))
+        self.assertEqual(admin.read_bytes(), b"old script")
+        self.assertFalse(unit.exists())
+        self.assertEqual(reload.call_count, 2)
+        self.assertEqual(self.current.resolve(), self.previous)
+
+    def test_partial_tool_failure(self):
+        self.world = "inactive"
+        tools = self.stage / "tools"
+        tools.mkdir()
+        (tools / "admin.py").write_bytes(b"new")
+        admin = self.stage / "admin"
+        admin.write_bytes(b"old")
+        with patch.object(u, "TOOLS", {"admin.py": admin, "action.sh": self.stage}):
+            with self.assertRaises(ValueError):
+                u.deploy(self.stage, self.dest, self.previous, u.ToolChanges(self.stage))
+        self.assertEqual(admin.read_bytes(), b"old")
+        self.assertEqual(self.events, [])
+
     def test_running(self):
         self.assertTrue(self.deploy())
         self.assertEqual(self.events, ["save", "stop", "release", "new", "restart",
